@@ -2,7 +2,7 @@
 
 **[Open the sign](https://osteotek.github.io/metro-sign/)**
 
-![The sign showing a countdown to the next train towards ЦСКА](docs/screenshot.png)
+![The sign showing a countdown to the next train towards Народное Ополчение](docs/screenshot.png)
 
 A web page that reproduces the platform countdown board of the Bolshaya Koltsevaya Line: a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
 
@@ -22,7 +22,7 @@ Then open <http://127.0.0.1:8137/>. Click the sign for full screen. `server.mjs`
 
 Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs` for the next train, and the server asks the metro app's API (`prodapp.mosmetro.ru`). The answer only moves the simulated schedule's next arrival, so if the server or the metro API cannot be reached the countdown carries on as a simulation with no visible break, and picks the live times up again when they return. The station chooser shows which of the two is in use, and why.
 
-The sign is taken to hang at the station before the one it points to, in line order: "Направление ЦСКА" means the platform at Хорошёвская. `&platform=Петровский парк` puts it at the other neighbour.
+The sign is taken to hang at the station before the one it points to, in line order: "Направление Народное Ополчение" means the platform at Мнёвники. `&platform=Хорошёвская` puts it at the other neighbour.
 
 **This has not been run against the real API.** That host accepted connections from the machine this was written on and then never answered, so the request and response formats come from a third-party client ([RailwaysTimetableTelegram](https://github.com/ZhuravlevX/RailwaysTimetableTelegram)), and the tests use a mock built from its models. The API is undocumented and may change. If it answers differently, the two functions to adjust are `resolveStations()` and `pickTrain()` in `server.mjs`. Things most likely to need attention on first contact:
 
@@ -50,8 +50,8 @@ Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovn
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `name` | `ЦСКА` | Destination in Russian |
-| `name_en` | `CSKA` | Destination in English |
+| `name` | `Народное Ополчение` | Destination in Russian |
+| `name_en` | `Narodnoye Opolcheniye` | Destination in English |
 | `line` | `11` | Text in the line badge |
 | `color` | `2FB5D2` | Badge colour, hex without `#` |
 | `headway` | `180` | Seconds between trains (each one varies by up to 10%) |

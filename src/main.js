@@ -25,7 +25,7 @@ function storedStation() {
 
 function readConfig() {
   const q = new URLSearchParams(location.search);
-  // A station in the address wins; otherwise the remembered one; otherwise ЦСКА.
+  // A station in the address wins; otherwise the remembered one; otherwise Народное Ополчение.
   const saved = q.has('name') ? null : storedStation();
   const num = (key, fallback) => {
     const v = Number(q.get(key));
@@ -35,8 +35,8 @@ function readConfig() {
   const color = (q.get('color') ?? saved?.color ?? '2FB5D2').replace(/^#/, '');
   return {
     names: {
-      ru: q.get('name') ?? saved?.name ?? 'ЦСКА',
-      en: q.get('name_en') ?? q.get('name') ?? saved?.nameEn ?? saved?.name ?? 'CSKA',
+      ru: q.get('name') ?? saved?.name ?? 'Народное Ополчение',
+      en: q.get('name_en') ?? q.get('name') ?? saved?.nameEn ?? saved?.name ?? 'Narodnoye Opolcheniye',
     },
     line: q.get('line') ?? saved?.line ?? '11',
     lineColor: /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : '#2FB5D2',
