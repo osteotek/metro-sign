@@ -1,7 +1,8 @@
-// Live arrivals: asks the local proxy (server.mjs) when the next train is due.
+// Live car loads: asks the local proxy (server.mjs) how full the cars were on the train the
+// metro's feed last heard from on its way to this platform.
 //
-// The feed never drives the screen directly. It only corrects the simulated schedule's next
-// arrival, so when the proxy or the metro API is unavailable the simulation simply carries on.
+// The feed has no arrival times (README, "What the real feed gives"), so the countdown stays
+// simulated; when the proxy or the metro API is unavailable the car loads are simulated too.
 
 /** Lines that close on themselves, so the first and last stations in the list are neighbours. */
 const CIRCULAR = new Set(['5', '11', '14']);
@@ -27,18 +28,18 @@ export function platformFor(lines, lineId, towards, platform) {
 export class LiveFeed {
   /**
    * target: { line, station, towards } from platformFor().
-   * onArrival(arrivalMs, cars) is called after every successful poll that names a train; cars
-   * is how full each of its cars is, when the feed says.
+   * onCars(cars) is called after every successful poll: how full each car of that train was
+   * ('low' | 'medium' | 'mediumHigh' | 'high', first to last), or null when the feed has no train.
    */
-  constructor({ target, onArrival, endpoint = '/api/arrivals', interval = 10_000, staleAfter = 30_000 }) {
+  constructor({ target, onCars, endpoint = '/api/train', interval = 10_000, staleAfter = 30_000 }) {
     this.target = target;
-    this.onArrival = onArrival;
+    this.onCars = onCars;
     this.endpoint = endpoint;
     this.interval = interval;
     this.staleAfter = staleAfter;
     this.lastSuccess = 0;
     this.error = 'connecting';
-    this.note = null; // why the last answer carried no arrival time, if it did not
+    this.note = null; // why the last answer named no train, if it did not
     this.timer = 0;
     this.stopped = true;
   }
@@ -68,8 +69,9 @@ export class LiveFeed {
       if (this.stopped) return;
       this.lastSuccess = Date.now();
       this.error = null;
-      this.note = Number.isFinite(body.arrivesIn) ? null : (body.note ?? 'no train reported');
-      if (this.note === null) this.onArrival(Date.now() - (body.age ?? 0) + body.arrivesIn * 1000, Array.isArray(body.cars) ? body.cars : []);
+      const cars = Array.isArray(body.cars) && body.cars.length ? body.cars : null;
+      this.note = cars ? null : (body.note ?? 'no train reported');
+      this.onCars(cars);
     } catch (error) {
       if (this.stopped) return;
       this.error = error.name === 'TimeoutError' ? 'no answer from the proxy' : error.message;

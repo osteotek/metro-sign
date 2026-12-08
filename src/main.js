@@ -56,7 +56,8 @@ function readConfig() {
     seams: q.get('seams') === '1',
     arrival: (q.get('arrival') ?? settings.arrival) === 'blank' ? 'blank' : 'message',
     // The car-load row under the countdown, as on the sign's newer firmware.
-    cars: q.has('cars') ? q.get('cars') !== '0' : settings.cars === true,
+    // Live mode is car loads from the metro, so it shows the row unless told not to.
+    cars: q.has('cars') ? q.get('cars') !== '0' : settings.cars === true || q.get('live') === '1',
     // Live arrivals through server.mjs; `platform` names the station the sign hangs at.
     live: q.get('live') === '1',
     awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
@@ -87,8 +88,9 @@ const frozenAt = config.at ? Date.parse(config.at) : NaN;
 const pickerDialog = document.getElementById('picker');
 const feedStatus = document.getElementById('feed-status');
 
-// Live arrivals. The feed only moves the simulation's next arrival, so losing it is harmless.
+// Live car loads. The feed only replaces the simulated loads of the coming train, so losing it is harmless.
 let feed = null;
+let feedCars = null; // how full the cars were on the train the metro's feed last reported for this platform
 let feedTarget = null;
 let feedProblem = null;
 
@@ -97,6 +99,7 @@ async function startFeed() {
   feed = null;
   feedTarget = null;
   feedProblem = null;
+  feedCars = null;
   if (!config.live || config.fixed) return;
   const [{ LINES }, { LiveFeed, platformFor }] = await Promise.all([import('./stations.js'), import('./live.js')]);
   feedTarget = platformFor(LINES, config.line, config.names.ru, config.platform);
@@ -104,18 +107,24 @@ async function startFeed() {
     feedProblem = 'this station is not in the list for its line';
     return;
   }
-  feed = new LiveFeed({ target: feedTarget, onArrival: (ms, cars) => sim.correct(ms / 1000, Date.now(), cars) && tick() });
+  feed = new LiveFeed({
+    target: feedTarget,
+    onCars: (cars) => {
+      feedCars = cars;
+      tick();
+    },
+  });
   feed.start();
 }
 
 function feedStatusText() {
-  if (!config.live) return 'Симуляция · Simulated arrivals (open with ?live=1 for live data)';
+  if (!config.live) return 'Симуляция · Simulated (open with ?live=1 for car loads from the metro)';
   if (config.fixed) return 'Симуляция · Simulated arrivals (the countdown is frozen)';
-  if (!feed) return `Симуляция · Simulated arrivals (${feedProblem ?? 'starting'})`;
+  if (!feed) return `Симуляция · Simulated (${feedProblem ?? 'starting'})`;
   const where = `${feedTarget.station} → ${feedTarget.towards}`;
   if (feed.status === 'live' && feed.note) return `Симуляция: в данных метро нет поезда · Simulating: ${feed.note} (${where})`;
-  if (feed.status === 'live') return `Данные метро · Live from the metro (${where})`;
-  return `Нет живых данных, идёт симуляция · No live data, simulating (${where}: ${feed.error ?? 'no recent answer'})`;
+  if (feed.status === 'live') return `Загруженность вагонов из данных метро, время — симуляция · Car loads from the metro, times simulated (${where})`;
+  return `Нет данных метро, идёт симуляция · No metro data, simulating (${where}: ${feed.error ?? 'no recent answer'})`;
 }
 
 function layout() {
@@ -140,6 +149,7 @@ function layout() {
 function render() {
   const now = Number.isNaN(frozenAt) ? Date.now() : frozenAt;
   const state = config.fixed ? fixedState(config.fixed) : sim.state(now);
+  if (feedCars && state.remaining != null) state.cars = feedCars; // real loads, when the metro's feed has them
   const { view, sliding } = viewAt(now, config, state, reducedMotion.matches);
   drawScreen(fb, view);
   renderer.draw(fb);

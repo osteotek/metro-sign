@@ -399,11 +399,6 @@ test('each simulated train has eight cars, and a new train gets new ones', () =>
   const seen = new Set([a.cars.join()]);
   for (let i = 1; i <= 20; i++) seen.add(sim.state(t0 + i * 70_000).cars.join());
   assert.ok(seen.size > 3, 'trains differ');
-  // A live report can bring the real loads with it.
-  const later = t0 + 21 * 70_000;
-  sim.state(later);
-  assert.equal(sim.correct(later / 1000 + 30, later, ['High', 'low']), true);
-  assert.deepEqual(sim.state(later).cars, ['High', 'low']);
 });
 
 test('changing the headway shortens a countdown that is now too long', () => {

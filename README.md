@@ -6,7 +6,7 @@
 
 A web page that reproduces the platform countdown board of the Bolshaya Koltsevaya Line: a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
 
-Everything on the screen is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED on a canvas. Arrivals are simulated by default; an optional live mode takes them from the metro's app API through a small local proxy.
+Everything on the screen is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED on a canvas. Arrivals are simulated. An optional live mode shows real car loads from the metro's app API through a small local proxy; that API turned out to have no arrival times.
 
 ## Run
 
@@ -18,25 +18,36 @@ node server.mjs
 
 Then open <http://127.0.0.1:8137/>. Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works if you don't want live arrivals.
 
-## Live arrivals
+## Live car loads
 
-Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs` for the next train, and the server asks the metro app's API (`prodapp.mosmetro.ru`). The answer only moves the simulated schedule's next arrival, so if the server or the metro API cannot be reached the countdown carries on as a simulation with no visible break, and picks the live times up again when they return. The station chooser shows which of the two is in use, and why.
+Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs`, and the server asks the metro app's API (`prodapp.mosmetro.ru`), how full the cars were on the train last reported on its way to the sign's platform. Those loads replace the simulated ones in the car-load row, which live mode switches on. The countdown stays simulated: the feed has no arrival times (see below). If the server or the metro API cannot be reached, or the feed has no train for the platform, the row carries on with simulated loads; the station chooser's status line says which is in use, and why.
 
 The sign is taken to hang at the station before the one it points to, in line order: "Направление Народное Ополчение" means the platform at Мнёвники. `&platform=Хорошёвская` puts it at the other neighbour.
 
 ### What the real feed gives
 
-The proxy's requests were checked against the real API from a server in Russia on 8 December 2026 (the API did not answer from outside Russia). It responds, accepts the proxy's own User-Agent, and its answers have the shape the proxy expects. But the data is thin and hard to trust:
+The feed (`/stations/v2/{n}/wagons`) was studied from a server in Russia on the evening of 8 December 2026; the API does not answer from outside Russia. About 3,300 requests over an hour, in passes over every number and three watches of a few stations. Three findings:
 
-- **Some lines return nothing.** The Central Circle and lines 15, 16 and 17 gave no trains at all, and the Big Circle Line only at one of its 29 stations. With a station on those lines the sign simply keeps simulating.
-- **One train per track**, not a list: the next arrival in each direction.
-- **Half the trains cannot be placed.** Each train names the station it is coming from. For about half of them that was not a neighbour of the station asked about, often a station on another line, so the data may not belong to that station at all. The API's arrivals appear to number stations differently from its own station list; that mapping has not been worked out.
+**1. It numbers stations its own way.** The number in the address and the `prevStation` and `nextStation` in the answer are not the ids of the API's own station list, although the address looks as if they were. Asking with a station-list id returns some other station's trains, which is why an earlier version of this proxy found "trains from stations that are not neighbours" and nothing at all for the Big Circle Line. The feed's numbering is older: 1 to 195 are the stations open in late 2014, line by line, and later stations were added after them in batches, often in alphabetical order of their working names. [`feed-numbers.json`](feed-numbers.json) is that numbering as far as it could be worked out, 241 stations:
 
-So the proxy only uses a train the feed says is arriving from the neighbouring station on the far side of the sign, and drops the rest. In a one-off survey of every platform and direction (582), the feed had trains for 213 and the proxy accepted a time for 57. Even an accepted time is unverified: nothing was compared with a real sign or timetable. Treat live mode as an experiment.
+| Lines | How sure |
+| --- | --- |
+| Sokolnicheskaya, Tagansko-Krasnopresnenskaya, Lyublinsko-Dmitrovskaya | Fixed: each run of numbers is joined by the feed to a station opened later at a known end (Тропарёво, Котельники, Бутырская). |
+| Big Circle, Solntsevskaya, Nekrasovskaya | Fixed by the shape of the feed's own links: chains of exactly the right lengths, the Nekrasovskaya and Solntsevskaya batches in alphabetical order, and for the Big Circle the old number of Варшавская plus the same alphabetical pattern. |
+| Zamoskvoretskaya, Arbatsko-Pokrovskaya, Filyovskaya, Kaluzhsko-Rizhskaya, Serpukhovsko-Timiryazevskaya | Probable: the run is in the same order as the station list's own `ordering`, as on the three lines above. For the Zamoskvoretskaya, Ховрино and Беломорская also sit where that order puts them, and for the Arbatsko-Pokrovskaya the feed's per-station numbers follow the line's very long and short stretches. Nothing ties the ends down directly. Технопарк is missing (never seen). |
+| Troitskaya (seven southern stations) | Probable: chains of the right shape, numbered in the order the stations opened. |
+| Koltsevaya (76 to 87), Kalininskaya (136 to 143) | Left out. The runs are certain, but not where the ring starts or which end of the Kalininskaya is which. |
+| Butovskaya, Rublyovo-Arkhangelskaya, the rest of the Troitskaya, the Central Circle and the Diameters | Left out: the feed never answered for them. |
 
-The station chooser's status line says when the sign is simulating because the feed had nothing usable.
+Every one of the 285 stretches the feed showed between two decoded numbers is a pair of neighbouring stations on one line, and on every line each track runs one way only. `tools/check-feed-numbers.mjs` repeats that check from saved answers.
 
-Settings: `METRO_API` overrides the base URL and `METRO_UA` the User-Agent. If the certificate is not trusted on your machine, point `NODE_EXTRA_CA_CERTS` at the CA file; checks are never disabled. The request and response formats were first taken from a third-party client ([RailwaysTimetableTelegram](https://github.com/ZhuravlevX/RailwaysTimetableTelegram)); the two functions that depend on them are `resolveStations()` and `pickTrain()` in `server.mjs`.
+**2. Its "arrival time" is not a time to arrival.** `arrivalTime` is one number per station the train comes from, identical for both directions (48 of 48 cases in a watch of 17 stations), and it does not count down: it stayed the same for minutes on end. Across seven passes it was 0 in 223 records, at least 50 in 534, and between 1 and 49 in only 2, which a countdown would never do. The proxy ignores it.
+
+**3. Its trains are old.** Each stretch holds the last train the feed heard from there, with nothing to say when. Twenty minutes into the evening peak, 158 of 175 stretches still named the same train; in eleven minutes on 17 consecutive stations of the Sokolnicheskaya line, 6 new trains appeared where about a hundred must have passed; and one set of cars was often listed on two stretches at once. Two servers answer in turn and hold different trains for the same stretch.
+
+So this feed cannot give trustworthy arrival times, with any numbering: it is a sparse record of how full some recent train was. That is what live mode now shows, and no more. The loads are real and belong to the right platform, but may be from a train that passed a while ago. Nothing here was compared with a real train or sign.
+
+Settings: `METRO_API` overrides the base URL and `METRO_UA` the User-Agent. If the certificate is not trusted on your machine, point `NODE_EXTRA_CA_CERTS` at the CA file; checks are never disabled. The request and response formats were first taken from a third-party client ([RailwaysTimetableTelegram](https://github.com/ZhuravlevX/RailwaysTimetableTelegram)); the functions that depend on them are `resolveStations()`, `feedNumbers()` and `pickTrain()` in `server.mjs`.
 
 ## Choosing a station
 
@@ -52,7 +63,7 @@ The same dialog has a **Settings** block: the time between trains, the languages
 
 ## The car-load row
 
-Under the countdown, a row of segments shows how full each car of the coming train is: green, yellow, orange, red. The sign's newer firmware has this row (it is in photos from other stations; the sign in the source photos does not show it), but it is off by default; switch it on in Settings or with `?cars=1`. The loads are simulated, eight cars per train, unless live mode is on and the metro's feed reports them for that train.
+Under the countdown, a row of segments shows how full each car of the coming train is: green, yellow, orange, red. The sign's newer firmware has this row (it is in photos from other stations; the sign in the source photos does not show it), but it is off by default; switch it on in Settings or with `?cars=1`. The loads are simulated, eight cars per train, unless live mode is on and the metro's feed has a train for the platform: then the row shows that train's real loads and its real number of cars (five on the Arbatsko-Pokrovskaya line, six on the Filyovskaya).
 
 ## On a phone
 
@@ -140,7 +151,7 @@ Every push to `main` that changes code is checked, and publishes new screen save
 | `seams` | off | `1` draws faint joints between the 64 × 32 LED modules |
 | `awake` | on | `0` lets the screen dim and lock as usual |
 | `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
-| `live` | off | `1` takes arrival times from the metro API through `server.mjs` |
+| `live` | off | `1` takes car loads from the metro API through `server.mjs`, and shows the car-load row |
 | `platform` | — | With `live`: the station the sign hangs at (Russian name), if not the default neighbour |
 | `fixed` | — | Freeze the countdown: `01:34`, or `none` for the arrival screen |
 | `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
@@ -149,7 +160,8 @@ Every push to `main` that changes code is checked, and publishes new screen save
 
 ```
 index.html, styles.css   page and housing
-server.mjs               serves the page and proxies live arrivals
+server.mjs               serves the page and proxies the metro's car-load feed
+feed-numbers.json        the feed's own station numbers, as far as they are worked out
 manifest.webmanifest     home-screen app settings; icons/ are drawn by tools/make-icons.mjs
 sw.js                    service worker: keeps a copy of the page for use without a connection
 src/framebuffer.js       the LED matrix as palette indices
@@ -158,7 +170,7 @@ src/layout.js            how many pixels each LED gets on a given screen
 src/screens.js           where everything goes on the matrix
 src/sim.js               train schedule, language alternation, clock
 src/view.js              what is on screen at a given instant (shared with the screen saver)
-src/live.js              live-arrivals client: polls the proxy, corrects the simulation
+src/live.js              live car loads: polls the proxy
 src/picker.js            station chooser behind the hidden button
 src/line-colors.js       the colour each line's badge is drawn in
 src/favicon.js           the tab icon: the line badge as the sign draws it
@@ -167,7 +179,7 @@ src/fonts/               small (5×7), bold, name (station names, units, badge),
 saver/                   macOS screen saver: Swift view, the savers' JS entry point, build script
 windows/                 Windows screen saver: core (logic + renderer), the .scr program, a test renderer, a test that runs the .scr on Windows
 tests/                   node --test tests/
-tools/                   photo sampling, renderer comparison, bundling, icons, release scripts
+tools/                   photo sampling, renderer comparison, bundling, icons, release scripts, a check of the feed's station numbers
 reference/               where the reference photos came from (the photos themselves stay local)
 PLAN.md                  measurements and the plan this was built from
 ```

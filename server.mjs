@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Serves the sign and proxies live train arrivals from the Moscow Metro app's API.
+// Serves the sign and proxies the Moscow Metro app's car-load feed.
 //
 //   node server.mjs            → http://127.0.0.1:8137/?live=1
 //
@@ -10,19 +10,22 @@
 // If the upstream certificate is not trusted on this machine, point Node's own
 // NODE_EXTRA_CA_CERTS at the missing CA file; certificate checks are never switched off here.
 //
-// The upstream API is undocumented. Read from a server in Russia on 2026-12-08 it answered:
-//   GET {api}/schema/v1.0             { data: { stations: [{ id, name: { ru }, lineId }], lines: [{ id, name: { ru } }],
-//                                               connections: [{ stationFromId, stationToId }] } }
-//   GET {api}/stations/v2/{id}/wagons { data: { <key>: [{ way, prevStation, nextStation, arrivalTime, wagons: { 1: 'low', … } }] } }
-// One train per track: nextStation is the station asked about, prevStation the one the train is
-// coming from, arrivalTime is in seconds. Two things make the feed hard to trust:
-//   - Many lines return nothing, the Big Circle Line among them.
-//   - On about half the stations prevStation is not a neighbour of the station asked about
-//     (often a station on another line), so those trains cannot be tied to a platform, and may
-//     not belong to that station at all. pickTrain() drops them.
-// Everything that depends on the upstream shape is in resolveStations() and pickTrain().
+// The upstream API is undocumented. Read from a server in Russia on 2026-12-08:
+//   GET {api}/schema/v1.0            { data: { stations: [{ id, name: { ru }, lineId }], lines: [{ id, name: { ru } }],
+//                                              connections: [{ stationFromId, stationToId }] } }
+//   GET {api}/stations/v2/{n}/wagons { data: { <from>: [{ id, way, prevStation, nextStation, arrivalTime, wagons: { 1: 'low', … } }] } }
+// What the second one turned out to be (README, "What the real feed gives"):
+//   - {n}, prevStation and nextStation are not the schema's station ids. The feed numbers stations
+//     its own way; feed-numbers.json is that numbering as far as it has been worked out.
+//   - Each entry is the last train the feed heard from on the stretch prevStation → nextStation,
+//     with how full its cars were. It can be minutes or an hour old, and nothing says which.
+//   - arrivalTime is not a time to arrival: it is one number per prevStation, the same for both
+//     directions, and it does not count down. It is ignored here.
+// So the proxy passes on car loads only. Everything that depends on the upstream shape is in
+// resolveStations(), feedNumbers() and pickTrain().
 
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +72,14 @@ export function nameKey(text) {
 
 class UpstreamError extends Error {}
 
+/** The feed's own station numbers: "<line>|<station>" (as nameKey spells them) → number. */
+const FEED = new Map(
+  Object.entries(JSON.parse(readFileSync(join(ROOT, 'feed-numbers.json'), 'utf8'))).map(([number, [line, station]]) => [
+    `${nameKey(line)}|${nameKey(station)}`,
+    Number(number),
+  ]),
+);
+
 /**
  * Finds the upstream ids of the station the sign hangs at and of the station it points towards.
  * Both must be on one line; lineName picks between lines that share both names (e.g. Киевская and
@@ -98,32 +109,37 @@ export function resolveStations(schema, stationName, towardsName, lineName = '')
 }
 
 /**
- * Picks the next train heading from station `stationId` towards `towardsId` out of a wagons
- * response. A train is used only if the feed says it is arriving at this station from one of
- * its neighbours on the line; of those, the one bound for `towardsId` is the one coming from
- * the other side. The feed gives one train per track, so at most one qualifies.
- * Returns { arrivesIn, cars }, or null with `rejected` counting trains that failed the check.
+ * The feed's numbers for a station found by resolveStations(): its own, and those of the
+ * stations a train bound for `towards` can arrive from (its other neighbours on the line).
+ * Returns { station, from } where station is null if the feed's number for it is not known.
  */
-export function pickTrain(wagons, stationId, towardsId, neighbours) {
-  let best = null;
-  let rejected = 0;
+export function feedNumbers(schema, { station, towards, neighbours }, table = FEED) {
+  const byId = new Map((schema.stations ?? []).map((s) => [s.id, s]));
+  const lineName = (schema.lines ?? []).find((l) => l.id === station.lineId)?.name?.ru;
+  const numberOf = (id) => table.get(`${nameKey(lineName)}|${nameKey(byId.get(id)?.name?.ru)}`) ?? null;
+  return {
+    station: numberOf(station.id),
+    from: neighbours.filter((id) => id !== towards.id).map(numberOf).filter((n) => n !== null),
+  };
+}
+
+/**
+ * Picks, out of a wagons response for feed station `station`, the train last heard from on its
+ * way there from one of the feed stations in `from`. Returns { id, cars } or null; cars is how
+ * full each car was, first to last.
+ */
+export function pickTrain(wagons, station, from) {
   for (const group of Object.values(wagons?.data ?? {})) {
     if (!Array.isArray(group)) continue;
     for (const train of group) {
-      if (!Number.isFinite(train?.arrivalTime)) continue;
-      if (train.nextStation !== stationId || !neighbours.includes(train.prevStation)) {
-        rejected++;
-        continue;
-      }
-      if (train.prevStation === towardsId) continue; // the opposite platform's train
-      if (!best || train.arrivalTime < best.arrivalTime) best = train;
+      if (train?.nextStation !== station || !from.includes(train.prevStation)) continue;
+      const cars = Object.entries(train.wagons ?? {})
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .map(([, load]) => String(load));
+      if (cars.length) return { id: String(train.id ?? ''), cars };
     }
   }
-  if (!best) return { train: null, rejected };
-  const cars = Object.entries(best.wagons ?? {})
-    .sort(([a], [b]) => Number(a) - Number(b))
-    .map(([, load]) => String(load));
-  return { train: { arrivesIn: Math.max(0, Math.round(best.arrivalTime)), cars }, rejected };
+  return null;
 }
 
 /** Builds the request handler. Options exist so tests can point it at a mock upstream. */
@@ -134,7 +150,7 @@ export function createApp({
   now = () => Date.now(),
 } = {}) {
   let schema = null; // { at, value }
-  const arrivals = new Map(); // station id → { at, value }
+  const wagons = new Map(); // feed station number → { at, value }
 
   async function upstream(path) {
     let response;
@@ -165,31 +181,36 @@ export function createApp({
   }
 
   async function getWagons(id) {
-    const cached = arrivals.get(id);
+    const cached = wagons.get(id);
     if (cached && now() - cached.at <= ARRIVALS_TTL_MS) return cached;
     const entry = { at: now(), value: await upstream(`/stations/v2/${id}/wagons`) };
-    arrivals.set(id, entry);
+    wagons.set(id, entry);
     return entry;
   }
 
-  async function handleArrivals(query) {
+  async function handleTrain(query) {
     const stationName = query.get('station');
     const towardsName = query.get('towards');
     if (!stationName || !towardsName) return [400, { error: 'station and towards are required' }];
-    const found = resolveStations(await getSchema(), stationName, towardsName, query.get('line') ?? '');
+    const schemaNow = await getSchema();
+    const found = resolveStations(schemaNow, stationName, towardsName, query.get('line') ?? '');
     if (!found) return [404, { error: `no line has both "${stationName}" and "${towardsName}"` }];
-    const { at, value } = await getWagons(found.station.id);
-    const { train, rejected } = pickTrain(value, found.station.id, found.towards.id, found.neighbours);
     const body = {
       station: { id: found.station.id, name: found.station.name.ru },
       towards: { id: found.towards.id, name: found.towards.name.ru },
-      arrivesIn: train ? train.arrivesIn : null,
-      cars: train ? train.cars : [],
-      age: now() - at, // milliseconds since this was read from the metro API
+      train: null, // the feed's name for the train last heard from on its way to this platform
+      cars: [], // how full its cars were
+      age: 0, // milliseconds since this was read from the metro API
     };
-    // Say why there is no time, so the page can show it.
-    if (!train) body.note = rejected ? 'the metro feed has trains here it cannot place on this line' : 'the metro feed has no train for this platform';
-    return [200, body];
+    // Say why there is nothing, so the page can show it.
+    const numbers = feedNumbers(schemaNow, found);
+    if (found.neighbours.every((id) => id === found.towards.id)) return [200, { ...body, note: 'trains for this platform start here, so the feed has none on their way to it' }];
+    if (numbers.station === null || !numbers.from.length) return [200, { ...body, note: "the metro feed's number for this station is not known" }];
+    const { at, value } = await getWagons(numbers.station);
+    const train = pickTrain(value, numbers.station, numbers.from);
+    body.age = now() - at;
+    if (!train) return [200, { ...body, note: 'the metro feed has no train for this platform' }];
+    return [200, { ...body, train: train.id, cars: train.cars }];
   }
 
   async function serveFile(pathname, res, headOnly) {
@@ -229,9 +250,9 @@ export function createApp({
   return async function app(req, res) {
     const url = new URL(req.url, 'http://localhost');
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'GET only' });
-    if (url.pathname === '/api/arrivals') {
+    if (url.pathname === '/api/train') {
       try {
-        const [status, body] = await handleArrivals(url.searchParams);
+        const [status, body] = await handleTrain(url.searchParams);
         send(res, status, body);
       } catch (error) {
         if (!(error instanceof UpstreamError)) console.error(error);
@@ -248,6 +269,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 8137);
   const host = process.env.HOST ?? '127.0.0.1';
   createServer(createApp()).listen(port, host, () => {
-    console.log(`Metro sign: http://${host}:${port}/   live arrivals: http://${host}:${port}/?live=1`);
+    console.log(`Metro sign: http://${host}:${port}/   with car loads from the metro: http://${host}:${port}/?live=1`);
   });
 }

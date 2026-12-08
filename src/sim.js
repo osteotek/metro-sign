@@ -16,7 +16,6 @@ export class TrainSim {
     this.jitter = jitter;
     this.random = random;
     this.arrival = null; // epoch second at which the next (or current) train arrives
-    this.previous = null; // epoch second at which the train before that arrived
     this.cars = this.makeCars(); // how full each car of that train is
   }
 
@@ -43,22 +42,6 @@ export class TrainSim {
     return Math.round(this.headway * (1 + (this.random() * 2 - 1) * this.jitter));
   }
 
-  /**
-   * Moves the next arrival to the time a live feed reports (epoch seconds). Returns whether it
-   * was applied. Ignored while a train is at the platform, so the arrival screen is not cut
-   * short, and for a minute after one left if the feed still says "arriving now": that is the
-   * same train standing at the platform, not a new one.
-   */
-  correct(arrivalSec, nowMs, cars) {
-    const now = Math.floor(nowMs / 1000);
-    this.state(nowMs);
-    if (now >= this.arrival) return false; // state() has already moved on from any finished stop
-    if (arrivalSec <= now + 1 && this.previous !== null && now - this.previous < 60) return false;
-    this.arrival = Math.max(Math.round(arrivalSec), now);
-    if (cars?.length) this.cars = cars; // the feed also says how full that train's cars are
-    return true;
-  }
-
   /** Whole seconds until the next train, or null while a train is at the platform. */
   remaining(nowMs) {
     return this.state(nowMs).remaining;
@@ -73,7 +56,6 @@ export class TrainSim {
     const now = Math.floor(nowMs / 1000);
     if (this.arrival === null) this.arrival = now + Math.round(this.headway * (0.25 + this.random() * 0.75));
     while (now >= this.arrival + this.dwell) {
-      this.previous = this.arrival;
       this.arrival += this.nextHeadway();
       this.cars = this.makeCars(); // a new train
     }
