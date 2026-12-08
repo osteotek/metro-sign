@@ -21,6 +21,11 @@ final class MetroSignView: ScreenSaverView {
         didSet { if context != nil { configure() } }
     }
     @objc dynamic var debugNow: NSNumber?
+    /// Settings to use instead of the saved ones (same keys), and the display to act as (1, 2, …).
+    @objc dynamic var debugSettings: NSDictionary? {
+        didSet { if context != nil { configure() } }
+    }
+    @objc dynamic var debugDisplay: NSNumber?
     /// How many times the LED matrix has changed since the view was created.
     @objc dynamic private(set) var debugChangedFrames = 0
 
@@ -114,23 +119,57 @@ final class MetroSignView: ScreenSaverView {
         self.api = api
         cols = Int(api.forProperty("width").toInt32())
         rows = Int(api.forProperty("height").toInt32())
-        palette[1] = Self.rgb(api.forProperty("textColor").toString() ?? "") ?? (0.95, 0.96, 1)
         configure()
     }
 
-    /// Applies the saved station (or the default) to the sign.
+    // Saved settings. "line" and "station" are for every display; "line.2" and "station.2"
+    // override them on the second display, and so on. The rest apply everywhere.
+    private func setting(_ key: String) -> Any? {
+        if let debugSettings { return debugSettings[key] }
+        return defaults?.object(forKey: key)
+    }
+
+    /// Which display this view is on, counting from 1 in the system's order (the preview acts as 1).
+    private var displayNumber: Int {
+        if let debugDisplay { return debugDisplay.intValue }
+        guard !isPreview, let screen = window?.screen, let index = NSScreen.screens.firstIndex(of: screen) else { return 1 }
+        return index + 1
+    }
+
+    /// The line and station chosen for a display: its own if it has them, otherwise the shared ones.
+    private func station(forDisplay display: Int) -> (line: String?, station: String?) {
+        if let line = setting("line.\(display)") as? String, let station = setting("station.\(display)") as? String {
+            return (line, station)
+        }
+        return (setting("line") as? String, setting("station") as? String)
+    }
+
+    /// Applies the saved settings (or the defaults) to the sign.
     private func configure() {
         guard let api else { return }
         var options: [String: Any] = [:]
-        if let line = defaults?.string(forKey: "line") { options["line"] = line }
-        if let station = defaults?.string(forKey: "station") { options["station"] = station }
+        let chosenStation = station(forDisplay: displayNumber)
+        if let line = chosenStation.line { options["line"] = line }
+        if let station = chosenStation.station { options["station"] = station }
+        if let headway = setting("headway") as? NSNumber, headway.intValue > 0 { options["headway"] = headway.intValue }
+        if let languages = setting("languages") as? String { options["languages"] = languages }
+        if let arrival = setting("arrival") as? String { options["arrival"] = arrival }
+        if let cars = setting("cars") as? NSNumber { options["cars"] = cars.boolValue }
         if let fixed = debugFixedCountdown { options["fixed"] = fixed }
         let chosen = api.invokeMethod("configure", withArguments: [options])
-        palette[2] = Self.rgb(chosen?.forProperty("color").toString() ?? "") ?? (0.18, 0.71, 0.82)
+        // The colour of every palette index the frames use; index 0 is an unlit LED.
+        palette.removeAll()
+        for (index, hex) in (chosen?.forProperty("palette").toArray() ?? []).enumerated() {
+            if let hex = hex as? String, let rgb = Self.rgb(hex) { palette[UInt8(index)] = rgb }
+        }
+        configuredDisplay = displayNumber
         sprites.removeAll()
         panelLeds.removeAll()
+        glowLeds.removeAll()
         lastSecond = -1
     }
+
+    private var configuredDisplay = 0
 
     /// Reads the LED matrix for this instant. Returns true if it differs from the last one read.
     private func readFrame() -> Bool {
@@ -150,6 +189,10 @@ final class MetroSignView: ScreenSaverView {
 
     override func animateOneFrame() {
         guard !stopped else { return }
+        if context != nil, configuredDisplay != displayNumber {   // its window has reached its screen
+            configure()
+            leds.removeAll()
+        }
         // The screen changes once a second, except while the train strip slides.
         let second = Int(nowMs / 1000)
         guard sliding || second != lastSecond || leds.isEmpty else { return }
@@ -471,9 +514,21 @@ final class MetroSignView: ScreenSaverView {
     // MARK: Options sheet
 
     private var sheet: NSWindow?
+    private var displayPopup: NSPopUpButton?
     private var linePopup: NSPopUpButton?
     private var stationPopup: NSPopUpButton?
+    private var headwayPopup: NSPopUpButton?
+    private var languagesPopup: NSPopUpButton?
+    private var arrivalCheck: NSButton?
+    private var carsCheck: NSButton?
     private var lineList: [(id: String, name: String, stations: [String])] = []
+    private var stationChoices: [Int: (line: String, station: String)] = [:]   // by display; 0 = all
+    private var shownDisplay = 0
+
+    private static let headways: [(title: String, seconds: Int)] =
+        [("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)]
+    private static let languageChoices: [(title: String, value: String)] =
+        [("Russian and English", "ru,en"), ("Russian", "ru"), ("English", "en")]
 
     override var hasConfigureSheet: Bool { true }
 
@@ -484,50 +539,142 @@ final class MetroSignView: ScreenSaverView {
                   let stations = d["stations"] as? [String] else { return nil }
             return (id, name, stations)
         }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 150), styleMask: [.titled], backing: .buffered, defer: false)
-        let label = { (text: String, y: CGFloat) -> NSTextField in
-            let field = NSTextField(labelWithString: text)
-            field.alignment = .right
-            field.frame = NSRect(x: 16, y: y, width: 80, height: 20)
-            return field
+        let displays = max(1, NSScreen.screens.count)
+        // What is saved now: the shared station, and any display's own.
+        stationChoices = [0: (setting("line") as? String ?? "11", setting("station") as? String ?? "Народное Ополчение")]
+        for display in 1...displays {
+            if let line = setting("line.\(display)") as? String, let station = setting("station.\(display)") as? String {
+                stationChoices[display] = (line, station)
+            }
         }
-        let lines = NSPopUpButton(frame: NSRect(x: 104, y: 104, width: 316, height: 26))
-        lines.addItems(withTitles: lineList.map { "\($0.id) · \($0.name)" })
-        lines.target = self
-        lines.action = #selector(lineChanged)
-        let stations = NSPopUpButton(frame: NSRect(x: 104, y: 68, width: 316, height: 26))
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 318), styleMask: [.titled], backing: .buffered, defer: false)
+        var y: CGFloat = 276
+        func row(_ title: String, _ control: NSView) {
+            let label = NSTextField(labelWithString: title)
+            label.alignment = .right
+            label.frame = NSRect(x: 16, y: y + 4, width: 110, height: 20)
+            control.frame = NSRect(x: 134, y: y, width: 306, height: 26)
+            window.contentView?.addSubview(label)
+            window.contentView?.addSubview(control)
+            y -= 36
+        }
+        func popup(_ titles: [String], _ action: Selector?) -> NSPopUpButton {
+            let button = NSPopUpButton(frame: .zero)
+            button.addItems(withTitles: titles)
+            button.target = self
+            button.action = action
+            return button
+        }
+
+        let display = popup(["All displays"] + (1...displays).map { "Display \($0)" }, #selector(displayChanged))
+        let lines = popup(lineList.map { "\($0.id) · \($0.name)" }, #selector(lineChanged))
+        let stations = popup([], #selector(stationChanged))
+        let headway = popup(Self.headways.map(\.title), nil)
+        let languages = popup(Self.languageChoices.map(\.title), nil)
+        let arrival = NSButton(checkboxWithTitle: "Show “Train arrived” while a train is at the platform", target: nil, action: nil)
+        let cars = NSButton(checkboxWithTitle: "Show how full the cars are", target: nil, action: nil)
+        row("Display:", display)
+        row("Line:", lines)
+        row("Station:", stations)
+        row("Train every:", headway)
+        row("Languages:", languages)
+        for box in [arrival, cars] {
+            box.frame = NSRect(x: 134, y: y + 4, width: 306, height: 20)
+            window.contentView?.addSubview(box)
+            y -= 28
+        }
         let ok = NSButton(title: "OK", target: self, action: #selector(closeSheetSaving))
-        ok.frame = NSRect(x: 334, y: 14, width: 90, height: 30)
+        ok.frame = NSRect(x: 354, y: 14, width: 90, height: 30)
         ok.keyEquivalent = "\r"
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(closeSheet))
-        cancel.frame = NSRect(x: 238, y: 14, width: 90, height: 30)
+        cancel.frame = NSRect(x: 258, y: 14, width: 90, height: 30)
         cancel.keyEquivalent = "\u{1b}"
-        for view in [label("Line:", 108), lines, label("Station:", 72), stations, cancel, ok] as [NSView] {
-            window.contentView?.addSubview(view)
-        }
+        window.contentView?.addSubview(cancel)
+        window.contentView?.addSubview(ok)
+
+        displayPopup = display
         linePopup = lines
         stationPopup = stations
-        let savedLine = defaults?.string(forKey: "line") ?? "11"
-        lines.selectItem(at: lineList.firstIndex { $0.id == savedLine } ?? 0)
-        lineChanged()
-        let savedStation = defaults?.string(forKey: "station") ?? "Народное Ополчение"
-        if stations.itemTitles.contains(savedStation) { stations.selectItem(withTitle: savedStation) }
+        headwayPopup = headway
+        languagesPopup = languages
+        arrivalCheck = arrival
+        carsCheck = cars
+        display.isEnabled = displays > 1            // one display: there is only "all"
+        shownDisplay = 0
+        showStation(forDisplay: 0)
+        let seconds = (setting("headway") as? NSNumber)?.intValue ?? 180
+        headway.selectItem(at: Self.headways.firstIndex { $0.seconds == seconds } ?? 2)
+        let language = setting("languages") as? String ?? "ru,en"
+        languages.selectItem(at: Self.languageChoices.firstIndex { $0.value == language } ?? 0)
+        arrival.state = (setting("arrival") as? String) == "blank" ? .off : .on
+        cars.state = (setting("cars") as? NSNumber)?.boolValue == false ? .off : .on
         sheet = window
         return window
     }
 
-    @objc private func lineChanged() {
+    /// Puts a display's station in the line and station menus (its own, or the shared one).
+    private func showStation(forDisplay display: Int) {
+        guard let linePopup, let stationPopup else { return }
+        let choice = stationChoices[display] ?? stationChoices[0] ?? ("11", "Народное Ополчение")
+        linePopup.selectItem(at: lineList.firstIndex { $0.id == choice.line } ?? 0)
+        fillStations()
+        if stationPopup.itemTitles.contains(choice.station) { stationPopup.selectItem(withTitle: choice.station) }
+    }
+
+    private func fillStations() {
         guard let linePopup, let stationPopup, lineList.indices.contains(linePopup.indexOfSelectedItem) else { return }
         stationPopup.removeAllItems()
         stationPopup.addItems(withTitles: lineList[linePopup.indexOfSelectedItem].stations)
     }
 
+    /// Remembers what the menus show as the choice for the display being edited.
+    private func noteStation() {
+        guard let linePopup, let stationPopup, lineList.indices.contains(linePopup.indexOfSelectedItem),
+              let station = stationPopup.titleOfSelectedItem else { return }
+        stationChoices[shownDisplay] = (lineList[linePopup.indexOfSelectedItem].id, station)
+    }
+
+    @objc private func displayChanged() {
+        shownDisplay = displayPopup?.indexOfSelectedItem ?? 0
+        showStation(forDisplay: shownDisplay)
+    }
+
+    @objc private func lineChanged() {
+        fillStations()
+        noteStation()
+    }
+
+    @objc private func stationChanged() {
+        noteStation()
+    }
+
     @objc private func closeSheetSaving() {
-        if let linePopup, let stationPopup, lineList.indices.contains(linePopup.indexOfSelectedItem),
-           let station = stationPopup.titleOfSelectedItem {
-            defaults?.set(lineList[linePopup.indexOfSelectedItem].id, forKey: "line")
-            defaults?.set(station, forKey: "station")
-            defaults?.synchronize()
+        if let defaults {
+            let displays = max(1, NSScreen.screens.count)
+            if let shared = stationChoices[0] {
+                defaults.set(shared.line, forKey: "line")
+                defaults.set(shared.station, forKey: "station")
+            }
+            for display in 1...max(displays, 8) {
+                // A display keeps its own station only if one was chosen for it and it differs from the shared one.
+                if let own = stationChoices[display], display <= displays, own.line != stationChoices[0]?.line || own.station != stationChoices[0]?.station {
+                    defaults.set(own.line, forKey: "line.\(display)")
+                    defaults.set(own.station, forKey: "station.\(display)")
+                } else {
+                    defaults.removeObject(forKey: "line.\(display)")
+                    defaults.removeObject(forKey: "station.\(display)")
+                }
+            }
+            if let headwayPopup, Self.headways.indices.contains(headwayPopup.indexOfSelectedItem) {
+                defaults.set(Self.headways[headwayPopup.indexOfSelectedItem].seconds, forKey: "headway")
+            }
+            if let languagesPopup, Self.languageChoices.indices.contains(languagesPopup.indexOfSelectedItem) {
+                defaults.set(Self.languageChoices[languagesPopup.indexOfSelectedItem].value, forKey: "languages")
+            }
+            defaults.set(arrivalCheck?.state == .off ? "blank" : "message", forKey: "arrival")
+            defaults.set(carsCheck?.state != .off, forKey: "cars")
+            defaults.synchronize()
             configure()
             leds.removeAll()
             needsDisplay = true

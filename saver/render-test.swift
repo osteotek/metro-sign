@@ -9,6 +9,8 @@
 //
 // With the environment variable SOAK=N it then steps the clock through N thirtieths of a
 // second, as the screen saver host would, and reports what the view did.
+// SETTINGS (JSON, the saver's own keys) and DISPLAY (1, 2, …) stand in for the saved settings
+// and the display the view is on.
 
 import AppKit
 import ScreenSaver
@@ -31,6 +33,15 @@ guard let type = bundle.principalClass as? ScreenSaverView.Type,
     print("the bundle's principal class is not a screen saver view")
     exit(1)
 }
+if let display = ProcessInfo.processInfo.environment["DISPLAY"].flatMap({ Int($0) }) {
+    view.setValue(NSNumber(value: display), forKey: "debugDisplay")
+}
+if let json = ProcessInfo.processInfo.environment["SETTINGS"]?.data(using: .utf8),
+   let settings = try? JSONSerialization.jsonObject(with: json) as? NSDictionary {
+    view.setValue(settings, forKey: "debugSettings")
+} else {
+    view.setValue(NSDictionary(), forKey: "debugSettings") // never the user's own saved settings
+}
 if args.count > 6, args[6] != "run" { view.setValue(args[6], forKey: "debugFixedCountdown") }
 if args.count > 7, let now = Double(args[7]) { view.setValue(NSNumber(value: now), forKey: "debugNow") }
 
@@ -49,7 +60,8 @@ print(ok ? "wrote \(args[2]) (\(Int(width * scale)) × \(Int(height * scale)) px
 // The options sheet: built, with a line menu and a station menu.
 if let sheet = view.configureSheet, let content = sheet.contentView {
     let menus = content.subviews.compactMap { $0 as? NSPopUpButton }
-    print("options sheet: \(menus.map { "\($0.numberOfItems) items, \"\($0.titleOfSelectedItem ?? "")\" selected" }.joined(separator: " | "))")
+    let boxes = content.subviews.compactMap { $0 as? NSButton }.filter { $0.title.hasPrefix("Show") }
+    print("options sheet: \(menus.map { "\($0.numberOfItems): \($0.titleOfSelectedItem ?? "")" }.joined(separator: " | ")) | checkboxes \(boxes.map { $0.state == .on ? "on" : "off" }.joined(separator: ","))")
 }
 
 if let steps = ProcessInfo.processInfo.environment["SOAK"].flatMap({ Int($0) }), steps > 0 {
