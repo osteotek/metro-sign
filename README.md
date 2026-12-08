@@ -48,9 +48,17 @@ The choice is also remembered in the browser, so opening the page without a stat
 
 The tab's title is the station name and its icon is that line's badge, drawn by the same code as the badge on the sign.
 
+The same dialog has a **Settings** block: the time between trains, the languages on the sign, whether to show the "Поезд прибыл" message while a train is at the platform, and whether to show the car-load row. Changes apply at once and are remembered the same way as the station.
+
+## The car-load row
+
+Under the countdown, a row of segments shows how full each car of the coming train is: green, yellow, orange, red. The sign's newer firmware has this row (it is in photos from other stations; the sign in the source photos does not show it), so it is on by default and can be switched off in Settings. The loads are simulated, eight cars per train, unless live mode is on and the metro's feed reports them for that train.
+
 ## On a phone
 
 The sign sizes itself to the screen. Held sideways, a phone shows it upright. Held upright, a touch screen shows it lying on its side, filling the screen, so you read it by turning the phone; `?rotate=0` keeps it upright and small instead. When the LEDs are small, as on a phone, the glow around the lit text is drawn wider and stronger so it still shows.
+
+Once it has been opened online the page also loads without a connection: a service worker keeps a copy of its files, and still fetches the current version whenever the network is there.
 
 To use a phone as the sign, add the page to the home screen ("Add to Home Screen" in Safari, "Install app" in Chrome): it then opens full screen without browser bars, and on Android in landscape. On an iPhone that is the only way: Safari there gives pages no full-screen mode, so tapping the sign shows these instructions instead. The page asks the browser to keep the screen on while it is showing; `?awake=0` turns that off. On a small screen the station chooser fills the whole screen, and the hidden button keeps a fingertip-sized tap area.
 
@@ -66,7 +74,7 @@ The same sign as a native screen saver. It has no web view (web views inside scr
 saver/build.sh --install
 ```
 
-That needs Node and Apple's command line tools (`xcode-select --install`), not Xcode. It builds `saver/build/MetroSign.saver` for Apple silicon and Intel and copies it to `~/Library/Screen Savers`. Then pick "Metro Sign" in System Settings → Wallpaper → Screen Saver; its Options button chooses the line and station. Arrivals are simulated, each display runs its own schedule, and the arrival screen is included.
+That needs Node and Apple's command line tools (`xcode-select --install`), not Xcode. It builds `saver/build/MetroSign.saver` for Apple silicon and Intel and copies it to `~/Library/Screen Savers`. Then pick "Metro Sign" in System Settings → Wallpaper → Screen Saver; its Options button opens the settings: the line and station, for all displays or for one of them; the time between trains; the languages; and whether to show the arrival message and the car-load row. Arrivals are simulated, each display runs its own schedule, and the arrival screen is included.
 
 The bundle is signed ad hoc, which is fine on the Mac that built it. For another Mac, build it there, or copy the bundle and allow it once under System Settings → Privacy & Security.
 
@@ -86,7 +94,7 @@ That needs Node and the .NET SDK (11 was used), and runs on macOS, Linux or Wind
 
 **Requirement on the PC: the .NET Desktop Runtime, version 11 or later, x64.** Windows does not include it. Install it once from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0) (under ".NET Desktop Runtime", the x64 installer), or directly: <https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe>. Without it the saver does not start; Windows shows a message offering to download the runtime instead.
 
-Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog chooses the line and station. Windows will warn that the file is from an unknown publisher, because it is not signed.
+Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog opens the same settings as the Mac saver's: the station, for all displays or for one; the time between trains; the languages; the arrival message; and the car-load row. Windows will warn that the file is from an unknown publisher, because it is not signed.
 
 **This has never been run on Windows.** It was built and checked on a Mac:
 
@@ -95,18 +103,20 @@ Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Sett
 
 ## Releases
 
-Every push to `main` publishes both screen savers as a [release](https://github.com/osteotek/metro-sign/releases) (`.github/workflows/release.yml`): it runs the tests, builds and zips both savers on a macOS runner, checks that the Mac one loads and draws a frame, and attaches the two zip files.
+Every push to `main` that changes code is checked, and publishes new screen savers as a [release](https://github.com/osteotek/metro-sign/releases) when they have changed (`.github/workflows/release.yml`).
 
+- **Checks, always:** the tests, a build of both savers, and a comparison of the same frames as drawn by the page, the Mac saver and the Windows saver. The three draw the sign with separate code; the comparison fails if they drift apart. (It found the Mac saver's dots sitting one pixel low the first time it ran.)
+- **Release, only when it matters:** a release follows if something the savers are built from changed since the last one: their sources, the shared modules they bundle, or the build scripts. Changes to the page alone, tests or documentation publish nothing, and pushes that touch only documentation do not run the workflow at all.
 - **Version:** the highest `vMAJOR.MINOR` tag with `MINOR` + 1, stamped into both savers. To start a new major version, push a `vN.0` tag yourself and numbering continues from it.
-- **Changelog:** the release notes list the commits since the previous release, so commit subjects are what readers see.
-- **Skipping:** put `[skip release]` in the message of the last commit of a push to publish nothing for it.
-- **By hand:** the workflow can also be started from the Actions tab; it publishes whatever has not been released yet.
+- **Changelog:** the release notes list the commits that changed the savers since the previous release, so commit subjects are what readers see.
+- **Skipping:** put `[skip release]` in the message of the last commit of a push to skip the workflow for it.
+- **By hand:** the workflow can also be started from the Actions tab.
 
-`tools/package.sh 1.5` builds and zips both locally (macOS only), into `dist/`.
+`tools/package.sh 1.5` builds and zips both locally (macOS only), into `dist/`, and `node tools/compare-renderers.mjs` runs the comparison.
 
 ## Options
 
-Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
+`headway`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings. All of these work as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -117,6 +127,7 @@ Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovn
 | `headway` | `180` | Seconds between trains (each one varies by up to 10%) |
 | `dwell` | `8` | Seconds a train stays at the platform |
 | `arrival` | `message` | What to show while it does: `message`, or `blank` as on the real sign |
+| `cars` | on | `0` hides the car-load row |
 | `lang` | `ru,en` | Languages to alternate; `ru` or `en` alone pins one |
 | `period` | `6` | Seconds each language stays on screen |
 | `tz` | `Europe/Moscow` | Time zone of the clock |
@@ -135,6 +146,7 @@ Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovn
 index.html, styles.css   page and housing
 server.mjs               serves the page and proxies live arrivals
 manifest.webmanifest     home-screen app settings; icons/ are drawn by tools/make-icons.mjs
+sw.js                    service worker: keeps a copy of the page for use without a connection
 src/framebuffer.js       the LED matrix as palette indices
 src/led-renderer.js      framebuffer → canvas dots and bloom
 src/layout.js            how many pixels each LED gets on a given screen
@@ -143,13 +155,14 @@ src/sim.js               train schedule, language alternation, clock
 src/view.js              what is on screen at a given instant (shared with the screen saver)
 src/live.js              live-arrivals client: polls the proxy, corrects the simulation
 src/picker.js            station chooser behind the hidden button
+src/line-colors.js       the colour each line's badge is drawn in
 src/favicon.js           the tab icon: the line badge as the sign draws it
 src/stations.js          lines and stations (generated by tools/build-stations.py)
 src/fonts/               small (5×7), bold, name (station names, units, badge), digits
 saver/                   macOS screen saver: Swift view, the savers' JS entry point, build script
 windows/                 Windows screen saver: core (logic + renderer), test renderer, the .scr program
 tests/                   node --test tests/
-tools/                   reference-photo sampling and comparison, bundling, icons, release scripts
+tools/                   photo sampling, renderer comparison, bundling, icons, release scripts
 reference/               where the reference photos came from (the photos themselves stay local)
 PLAN.md                  measurements and the plan this was built from
 ```
@@ -179,7 +192,9 @@ python3 tools/compare-grid.py /tmp/rendered.txt /tmp/sampled.txt
 
 The station list comes from the English Wikipedia page "List of Moscow Metro stations" (CC BY-SA 4.0), read on 8 December 2026; `python3 tools/build-stations.py` refreshes it. Badge colours are the metro's map colours, brightened where too dark to show as lit LEDs; only line 11's colour is taken from photos of the sign. The Central Diameters (D lines) are not included.
 
-Not built: the row of green segments under the digits and the two-train layout for fork stations, both seen or described in other references but absent from the sign in the source photos.
+- **Car-load row:** its place, size and slanted first segment follow two reference photos of other signs; the four colours and their meaning are my reading of them, and the loads shown are made up unless the live feed supplies them.
+
+Not built: the two-train layout for stations on the fork section, described in the city's announcement but not seen in any photo.
 
 ## Licence
 
