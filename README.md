@@ -89,6 +89,16 @@ That needs Node and the .NET SDK (11 was used), and runs on macOS, Linux or Wind
 - The logic and the renderer are plain .NET with nothing Windows-specific in them, and were run and rendered to images there (`windows/MetroSign.Render`). A frame scores 0.97 structural similarity against the page in Chrome.
 - The Windows part (`windows/MetroSign.Scr`: the full-screen windows, the preview inside the settings dialog, leaving on a key press or mouse movement, the settings dialog) compiles against the Windows libraries but has not been executed. If the saver fails it writes the reason to `%TEMP%\MetroSign.log`.
 
+## Releases
+
+Every push to `main` publishes both screen savers as a [release](https://github.com/osteotek/metro-sign/releases) (`.github/workflows/release.yml`): it runs the tests, builds and zips both savers on a macOS runner, checks that the Mac one loads and draws a frame, and attaches the two zip files.
+
+- **Version:** the highest `vMAJOR.MINOR` tag with `MINOR` + 1, stamped into both savers. To start a new major version, push a `vN.0` tag yourself and numbering continues from it.
+- **Changelog:** the release notes list the commits since the previous release, so commit subjects are what readers see.
+- **Skipping:** put `[skip release]` in the message of the last commit of a push to publish nothing for it.
+
+`tools/package.sh 1.5` builds and zips both locally (macOS only), into `dist/`.
+
 ## Options
 
 Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
@@ -134,7 +144,7 @@ src/fonts/               small (5×7), bold, name (station names, units, badge),
 saver/                   macOS screen saver: Swift view, the savers' JS entry point, build script
 windows/                 Windows screen saver: core (logic + renderer), test renderer, the .scr program
 tests/                   node --test tests/
-tools/                   reference-photo sampling and comparison
+tools/                   reference-photo sampling and comparison, bundling, icons, release scripts
 reference/               where the reference photos came from (the photos themselves stay local)
 PLAN.md                  measurements and the plan this was built from
 ```

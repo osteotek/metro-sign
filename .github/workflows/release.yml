@@ -3,7 +3,7 @@
 # The version is worked out from the tags (tools/next-release.mjs): each release is the
 # previous vMAJOR.MINOR with MINOR + 1. To start a new major version, push a vN.0 tag yourself.
 # The release notes list the commits since the previous release.
-# Put [skip ci] in a commit message to push without releasing.
+# Put [skip release] in the message of the last commit of a push to push without releasing.
 
 name: Release screen savers
 
@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   release:
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: macos-latest # the Mac saver can only be built on macOS; the Windows one builds anywhere
     steps:
       - uses: actions/checkout@v7
