@@ -1,5 +1,9 @@
 .DS_Store
 saver/build/
+windows/build/
+windows/*/bin/
+windows/*/obj/
+windows/MetroSign.Core/metro-sign.js
 
 # Reference photos and video stay local: the originals are personal and the downloaded ones
 # belong to their authors. reference/web/SOURCES.md lists where the downloads came from.

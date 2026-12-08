@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The sign itself: the shared JavaScript run in Jint, and a software renderer. Nothing here
+       depends on Windows, so it can be built and tested on any platform. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MetroSign</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.18.2" />
+    <!-- Produced by tools/bundle.mjs; windows/build.sh runs that first. -->
+    <EmbeddedResource Include="metro-sign.js" LogicalName="metro-sign.js" />
+  </ItemGroup>
+</Project>

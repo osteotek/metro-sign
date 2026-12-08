@@ -23,7 +23,9 @@ export function trainOffset(state) {
 }
 
 /**
- * config: { names: { ru, en }, line, languages, period, timeZone, arrival }
+ * config: { names: { ru, en }, line, languages, period, timeZone, arrival, clock }
+ *         clock is optional: { date, time } to show instead of working it out from `now`, for
+ *         hosts whose JavaScript engine cannot do time zones
  * state:  { remaining } or { remaining: null, sinceArrival, untilDeparture } (see TrainSim.state)
  * still:  keep the train strip at rest (reduced motion)
  * Returns { view, sliding }: the argument for drawScreen(), and whether the strip is moving or
@@ -31,7 +33,7 @@ export function trainOffset(state) {
  */
 export function viewAt(now, config, state, still = false) {
   const lang = languageAt(now, config.languages, config.period);
-  const clock = clockAt(now, config.timeZone);
+  const clock = config.clock ?? clockAt(now, config.timeZone);
   const animated = config.arrival === 'message' && !still && state.sinceArrival !== undefined;
   const view = {
     lang,

@@ -1,5 +1,6 @@
-// The screen saver's side of the sign: everything the native view asks the shared code for.
-// Bundled into one script by tools/bundle.mjs and run in JavaScriptCore, so no browser APIs.
+// The screen savers' side of the sign: everything a native host asks the shared code for.
+// Bundled into one script by tools/bundle.mjs and run in an embedded JavaScript engine
+// (JavaScriptCore on macOS, Jint on Windows), so no browser APIs.
 
 import { Framebuffer } from '../src/framebuffer.js';
 import { drawScreen, PANEL } from '../src/screens.js';
@@ -59,12 +60,15 @@ export function configure(options = {}) {
 
 /**
  * The LED matrix at time nowMs (epoch milliseconds).
+ * date and time ('dd.MM.yyyy', 'HH:mm') are optional: a host whose engine has no time zone
+ * support passes the Moscow date and time itself.
  * Returns { data, sliding }: data is a Uint8Array of width × height palette indices
  * (0 off, 1 text, 2 line colour); sliding says the train strip is moving, so ask again soon.
  */
-export function frame(nowMs) {
+export function frame(nowMs, date, time) {
   if (!config) configure();
-  const { view, sliding } = viewAt(nowMs, config, fixed ?? sim.state(nowMs));
+  const shown = date && time ? { ...config, clock: { date, time } } : config;
+  const { view, sliding } = viewAt(nowMs, shown, fixed ?? sim.state(nowMs));
   drawScreen(fb, view);
   return { data: fb.data, sliding };
 }

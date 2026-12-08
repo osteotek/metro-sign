@@ -1,0 +1,139 @@
+// Windows screen saver for the Moscow Metro countdown sign.
+//
+// Windows starts a screen saver (an .exe renamed .scr) with one of:
+//   /s           run full screen
+//   /p <HWND>    draw a preview inside the given window of the Screen Saver Settings dialog
+//   /c[:<HWND>]  show the settings dialog (also what a plain double-click does)
+//
+// The sign itself (logic and drawing) is in MetroSign.Core and is tested off Windows; this
+// file is the Windows-only plumbing around it.
+
+using System.Runtime.InteropServices;
+
+namespace MetroSign;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        try
+        {
+            ApplicationConfiguration.Initialize();
+            var (mode, handle) = ParseArguments(args);
+            switch (mode)
+            {
+                case 's':
+                    RunFullScreen();
+                    break;
+                case 'p' when handle != IntPtr.Zero:
+                    Application.Run(new SignForm(handle));
+                    break;
+                case 'p':
+                    break; // a preview with nowhere to draw
+                default:
+                    using (var dialog = new SettingsForm())
+                    {
+                        if (handle != IntPtr.Zero) dialog.ShowDialog(new WindowHandle(handle));
+                        else dialog.ShowDialog();
+                    }
+                    break;
+            }
+        }
+        catch (Exception error)
+        {
+            Log(error);
+        }
+    }
+
+    /// <summary>Accepts "/s", "-s", "/p 1234", "/p:1234", "/c:1234" in any letter case.</summary>
+    private static (char Mode, IntPtr Handle) ParseArguments(string[] args)
+    {
+        if (args.Length == 0) return ('c', IntPtr.Zero);
+        var first = args[0].Trim().TrimStart('/', '-').ToLowerInvariant();
+        if (first.Length == 0) return ('c', IntPtr.Zero);
+        var number = first.Contains(':') ? first[(first.IndexOf(':') + 1)..] : args.Length > 1 ? args[1] : "";
+        return (first[0], long.TryParse(number.Trim(), out var value) ? new IntPtr(value) : IntPtr.Zero);
+    }
+
+    private static void RunFullScreen()
+    {
+        var forms = Screen.AllScreens.Select(screen => new SignForm(screen.Bounds)).ToList();
+        foreach (var form in forms)
+        {
+            form.FormClosed += (_, _) => Application.Exit(); // leaving one screen leaves them all
+            form.Show();
+        }
+        forms.FirstOrDefault(form => form.Bounds.Contains(Cursor.Position))?.Activate(); // so key presses reach a window
+        Cursor.Hide();
+        Application.Run();
+        Cursor.Show();
+    }
+
+    /// <summary>Screen savers have no console; problems go to %TEMP%\MetroSign.log.</summary>
+    internal static void Log(Exception error)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "MetroSign.log"), $"{DateTime.Now:u} {error}{Environment.NewLine}");
+        }
+        catch
+        {
+            // nowhere to report to
+        }
+    }
+
+    /// <summary>Lets a dialog be owned by a window that belongs to another program.</summary>
+    private sealed class WindowHandle(IntPtr handle) : IWin32Window
+    {
+        public IntPtr Handle { get; } = handle;
+    }
+}
+
+/// <summary>The station the saver shows, kept in the registry under HKEY_CURRENT_USER.</summary>
+internal static class Settings
+{
+    private const string Key = @"Software\MetroSignSaver";
+
+    public static (string? Line, string? Station) Load()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key);
+        return (key?.GetValue("Line") as string, key?.GetValue("Station") as string);
+    }
+
+    public static void Save(string line, string station)
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
+        key.SetValue("Line", line);
+        key.SetValue("Station", station);
+    }
+}
+
+internal static partial class Native
+{
+    public const int GwlStyle = -16;
+    public const long WsChild = 0x40000000, WsPopup = 0x80000000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial IntPtr SetParent(IntPtr child, IntPtr parent);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static partial IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static partial IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetClientRect(IntPtr window, out Rect rect);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindow(IntPtr window);
+}

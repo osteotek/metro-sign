@@ -1,0 +1,215 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace MetroSign;
+
+/// <summary>
+/// One window showing the sign: a whole screen when the saver runs, or the little preview
+/// inside the Screen Saver Settings dialog.
+/// </summary>
+internal sealed class SignForm : Form
+{
+    private readonly bool _preview;
+    private readonly IntPtr _previewParent;
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 33 };
+    private readonly System.Windows.Forms.Timer _parentWatch = new() { Interval = 500 };
+    private readonly Rectangle _screen;
+
+    private SignLogic? _logic;
+    private SignRenderer? _renderer;
+    private byte[] _leds = [];
+    private Bitmap? _bitmap;
+    private GCHandle _pixels;
+    private long _lastSecond = -1;
+    private Point? _mouseStart;
+
+    /// <summary>Full screen on one monitor; any key or mouse movement closes it.</summary>
+    public SignForm(Rectangle screen)
+    {
+        _screen = screen;
+        Initialise();
+        StartPosition = FormStartPosition.Manual;
+        Bounds = screen;
+        TopMost = true;
+    }
+
+    /// <summary>A child of the settings dialog's preview box; it closes with that window.</summary>
+    public SignForm(IntPtr previewParent)
+    {
+        _preview = true;
+        _previewParent = previewParent;
+        Initialise();
+        StartPosition = FormStartPosition.Manual;
+        Location = Point.Empty;
+    }
+
+    private void Initialise()
+    {
+        Text = "Metro Sign";
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        BackColor = Color.Black;
+        AutoScaleMode = AutoScaleMode.None;
+        // The window is painted entirely from the sign's own pixels: no background erase, no flicker.
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
+        _timer.Tick += (_, _) => Step();
+        // If the settings dialog goes away its preview box takes this window with it, without the
+        // usual closing events; notice, and end the program rather than linger unseen.
+        _parentWatch.Tick += (_, _) =>
+        {
+            if (!Native.IsWindow(_previewParent) || IsDisposed || !IsHandleCreated) Application.Exit();
+        };
+    }
+
+    /// <summary>
+    /// Windows offers a new size when a window lands on a monitor with different scaling. This
+    /// window is sized in real pixels to cover its screen, so the offer is declined.
+    /// </summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        e.Cancel = true;
+        base.OnDpiChanged(e);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_preview) return;
+        // Become a child of the preview box and fill it.
+        Native.SetParent(Handle, _previewParent);
+        var style = Native.GetWindowLongPtr(Handle, Native.GwlStyle).ToInt64();
+        Native.SetWindowLongPtr(Handle, Native.GwlStyle, new IntPtr((style | Native.WsChild) & ~Native.WsPopup));
+        if (Native.GetClientRect(_previewParent, out var box)) Size = new Size(box.Right - box.Left, box.Bottom - box.Top);
+        _parentWatch.Start();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        if (!_preview && Bounds != _screen) Bounds = _screen; // in case anything resized it on the way up
+        var size = ClientSize;
+        // Starting the JavaScript engine and drawing the housing take a second or two: do it off the
+        // UI thread, with the window black meanwhile.
+        Task.Run(() =>
+        {
+            try
+            {
+                var logic = new SignLogic();
+                var (line, station) = Settings.Load();
+                logic.Configure(line, station);
+                // A window too small for one pixel per LED (the preview box) is drawn larger and scaled down.
+                var factor = 1;
+                while (factor < 8 && Math.Min(size.Width * factor * 0.94 / 284, size.Height * factor * 0.9 / 134) < 1) factor++;
+                var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.TextColor, logic.LineColor);
+                BeginInvoke(() => Start(logic, renderer));
+            }
+            catch (Exception error)
+            {
+                Program.Log(error);
+                try { BeginInvoke(Close); } catch { /* the window is already gone */ }
+            }
+        });
+    }
+
+    private void Start(SignLogic logic, SignRenderer renderer)
+    {
+        if (IsDisposed) return;
+        _logic = logic;
+        _renderer = renderer;
+        _leds = new byte[logic.Width * logic.Height];
+        // Wrap the renderer's pixels in a bitmap without copying them (0xFFRRGGBB is GDI's 32-bit RGB).
+        _pixels = GCHandle.Alloc(renderer.Pixels, GCHandleType.Pinned);
+        _bitmap = new Bitmap(renderer.Width, renderer.Height, renderer.Width * 4, PixelFormat.Format32bppRgb, _pixels.AddrOfPinnedObject());
+        Step();
+        Invalidate();
+        _timer.Start();
+    }
+
+    /// <summary>Called 30 times a second; the sign changes once a second except while the train strip slides.</summary>
+    private void Step()
+    {
+        if (_logic is null || _renderer is null) return;
+        if (_preview && !Native.IsWindow(_previewParent))
+        {
+            Close();
+            return;
+        }
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var second = now.ToUnixTimeSeconds();
+            if (!_logic.Sliding && second == _lastSecond) return;
+            _lastSecond = second;
+            if (!_logic.Frame(now, _leds)) return;
+            var changed = _renderer.Update(_leds);
+            if (changed.Width <= 0 || changed.Height <= 0) return;
+            if (_renderer.Width == ClientSize.Width && _renderer.Height == ClientSize.Height)
+                Invalidate(new Rectangle(changed.X, changed.Y, changed.Width, changed.Height));
+            else
+                Invalidate(); // scaled down: repaint it all
+        }
+        catch (Exception error)
+        {
+            _timer.Stop();
+            Program.Log(error);
+            Close();
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (_bitmap is null || _renderer is null)
+        {
+            e.Graphics.Clear(Color.Black);
+            return;
+        }
+        if (_renderer.Width == ClientSize.Width && _renderer.Height == ClientSize.Height)
+        {
+            e.Graphics.CompositingMode = CompositingMode.SourceCopy;
+            e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            e.Graphics.DrawImage(_bitmap, e.ClipRectangle, e.ClipRectangle, GraphicsUnit.Pixel);
+        }
+        else
+        {
+            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            e.Graphics.DrawImage(_bitmap, ClientRectangle);
+        }
+    }
+
+    // ----- Leaving: any key, click, or real mouse movement (not in the preview) -----
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!_preview) Close();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (!_preview) Close();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_preview) return;
+        // Windows sends a mouse-move when the window appears; only a real movement counts.
+        _mouseStart ??= e.Location;
+        if (Math.Abs(e.X - _mouseStart.Value.X) > 8 || Math.Abs(e.Y - _mouseStart.Value.Y) > 8) Close();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _timer.Dispose();
+            _parentWatch.Dispose();
+            _bitmap?.Dispose();
+        }
+        if (_pixels.IsAllocated) _pixels.Free();
+        base.Dispose(disposing);
+    }
+}

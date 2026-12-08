@@ -282,6 +282,12 @@ test('the view for an instant follows language, clock and the train state', () =
   assert.deepEqual([standing.view.trainOffset, standing.sliding], [0, false]);
   assert.equal(viewAt(t, config, { remaining: null, sinceArrival: 7000, untilDeparture: 1000 + SLIDE_OUT_MS - 1 }).sliding, true, 'redraw fast just before it leaves');
 
+  // A host can supply the clock itself.
+  assert.deepEqual(
+    [viewAt(t, { ...config, clock: { date: '01.01.2027', time: '00:00' } }, { remaining: 5 }).view].map((v) => [v.date, v.time]),
+    [['01.01.2027', '00:00']],
+  );
+
   // Reduced motion, or the real sign's blank arrival: nothing moves.
   assert.deepEqual(Object.values(viewAt(t, config, { remaining: null, sinceArrival: 200, untilDeparture: 7800 }, true)).map((v) => v.trainOffset ?? v), [0, false]);
   assert.equal(viewAt(t, { ...config, arrival: 'blank' }, { remaining: null, sinceArrival: 200, untilDeparture: 7800 }).sliding, false);

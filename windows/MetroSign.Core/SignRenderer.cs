@@ -1,0 +1,527 @@
+namespace MetroSign;
+
+/// <summary>
+/// Draws the sign into a plain array of pixels: the LED dots, their glow, and the housing.
+/// It is a small software renderer rather than a drawing library so that it behaves the same
+/// on every platform and can be checked without Windows. Sizes follow the web page's
+/// styles.css, in LED pitches ("u").
+/// </summary>
+public sealed class SignRenderer
+{
+    /// <summary>Opaque pixels, 0xFFRRGGBB, Width × Height, top row first.</summary>
+    public int[] Pixels { get; }
+    public int Width { get; }
+    public int Height { get; }
+
+    // Housing geometry in LED pitches.
+    private const float HousingW = 284, HousingH = 134, GlassW = 284, GlassH = 124, GlassRadius = 21;
+    private const int PanelX = 14, PanelY = 13;
+    private const int PanelBackground = 0x040405;
+
+    private readonly int _cols, _rows;
+    private readonly int _pitch;                 // pixels per LED
+    private readonly int _originX, _originY;     // top-left of the housing
+    private readonly int _panelLeft, _panelTop;  // top-left of the LED matrix
+    private readonly int[] _backdrop;            // everything except the LEDs
+    private readonly int[] _overlay;             // premultiplied ARGB over the LED matrix: reflections
+    private readonly byte[] _shown;              // LEDs as last drawn (255 = not drawn yet)
+    private readonly float[] _glow;              // blurred lit LEDs, premultiplied RGBA per LED
+    private readonly float[] _glowScratch;
+    private readonly int[][] _sprites = new int[3][];
+    private float _glowStrength;
+    private float[] _kernel = [];
+
+    public SignRenderer(int width, int height, int cols, int rows, string textColor, string lineColor)
+    {
+        Width = Math.Max(1, width);
+        Height = Math.Max(1, height);
+        _cols = cols;
+        _rows = rows;
+        var fit = Math.Min(Width * 0.94f / HousingW, Height * 0.9f / HousingH);
+        _pitch = Math.Max(1, (int)MathF.Floor(fit));   // whole pixels per LED keeps the dots crisp
+        _originX = (int)MathF.Round((Width - HousingW * _pitch) / 2);
+        _originY = (int)MathF.Round((Height - HousingH * _pitch) / 2);
+        _panelLeft = _originX + PanelX * _pitch;
+        _panelTop = _originY + PanelY * _pitch;
+
+        Pixels = new int[Width * Height];
+        _backdrop = new int[Width * Height];
+        _overlay = new int[cols * _pitch * rows * _pitch];
+        _shown = new byte[cols * rows];
+        _glow = new float[cols * rows * 4];
+        _glowScratch = new float[cols * rows * 4];
+        Array.Fill(_shown, (byte)255);
+
+        SetColors(textColor, lineColor);
+        BuildGlowKernel();
+        DrawBackdrop();
+        Array.Copy(_backdrop, Pixels, Pixels.Length);
+    }
+
+    /// <summary>Changes the palette; the next Update redraws every LED.</summary>
+    public void SetColors(string textColor, string lineColor)
+    {
+        _sprites[0] = Sprite(null);
+        _sprites[1] = Sprite(ParseColor(textColor, 0xF2F6FF));
+        _sprites[2] = Sprite(ParseColor(lineColor, 0x2FB5D2));
+        _palette[1] = ParseColor(textColor, 0xF2F6FF);
+        _palette[2] = ParseColor(lineColor, 0x2FB5D2);
+        Array.Fill(_shown, (byte)255);
+    }
+
+    private readonly int[] _palette = new int[3];
+
+    /// <summary>
+    /// Draws a new LED matrix (cols × rows palette indices). Returns the rectangle of Pixels that
+    /// changed, as (x, y, width, height); width 0 means nothing did.
+    /// </summary>
+    public (int X, int Y, int Width, int Height) Update(ReadOnlySpan<byte> leds)
+    {
+        if (leds.Length != _shown.Length) throw new ArgumentException("wrong number of LEDs", nameof(leds));
+        int minC = int.MaxValue, minR = int.MaxValue, maxC = -1, maxR = -1;
+        for (var i = 0; i < leds.Length; i++)
+        {
+            if (leds[i] == _shown[i]) continue;
+            int c = i % _cols, r = i / _cols;
+            if (c < minC) minC = c;
+            if (c > maxC) maxC = c;
+            if (r < minR) minR = r;
+            if (r > maxR) maxR = r;
+        }
+        if (maxC < 0) return default;
+        leds.CopyTo(_shown);
+        BlurGlow();
+
+        // The glow of a changed LED reaches a few LEDs around it.
+        var reach = _kernel.Length / 2 + 1;
+        minC = Math.Max(0, minC - reach);
+        minR = Math.Max(0, minR - reach);
+        maxC = Math.Min(_cols - 1, maxC + reach);
+        maxR = Math.Min(_rows - 1, maxR + reach);
+        ComposePanel(minC, minR, maxC, maxR);
+
+        var x = _panelLeft + minC * _pitch;
+        var y = _panelTop + minR * _pitch;
+        var w = (maxC - minC + 1) * _pitch;
+        var h = (maxR - minR + 1) * _pitch;
+        // Part of the sign can lie outside a very small or oddly shaped window.
+        var x0 = Math.Clamp(x, 0, Width);
+        var y0 = Math.Clamp(y, 0, Height);
+        return (x0, y0, Math.Clamp(x + w, 0, Width) - x0, Math.Clamp(y + h, 0, Height) - y0);
+    }
+
+    // ---------- LED matrix ----------
+
+    /// <summary>One LED cell: the panel's black with a dot of the given colour (null: an unlit LED).</summary>
+    private int[] Sprite(int? rgb)
+    {
+        var p = _pitch;
+        var cell = new int[p * p];
+        Array.Fill(cell, PanelBackground);
+        if (p < 3)
+        {
+            if (rgb is { } solid) Array.Fill(cell, solid);
+            return cell;
+        }
+        var gap = Math.Max(1, (int)Math.Round(p * 0.2, MidpointRounding.AwayFromZero));
+        float size = p - gap, off = gap / 2, radius = size * 0.28f;
+        var color = rgb ?? 0x111216;
+        var alpha = rgb is null ? 0.35f : 1f;
+        for (var y = 0; y < p; y++)
+        {
+            for (var x = 0; x < p; x++)
+            {
+                var coverage = Coverage(RoundRect(x + 0.5f, y + 0.5f, off, off, size, size, radius));
+                if (coverage <= 0) continue;
+                var px = Over(PanelBackground, color, coverage * alpha);
+                if (rgb is not null && p >= 6)
+                {
+                    // A brighter core, as a lit LED die looks through its lens.
+                    var d = MathF.Sqrt(Sq(x + 0.5f - p / 2f) + Sq(y + 0.5f - p / 2f)) / (size * 0.6f);
+                    if (d < 1) px = Over(px, 0xFFFFFF, 0.55f * (1 - d) * coverage);
+                }
+                cell[y * p + x] = px;
+            }
+        }
+        return cell;
+    }
+
+    private void BuildGlowKernel()
+    {
+        // Spread 1.3 LEDs, but never less than 5.2 pixels: tighter than that it cannot be seen.
+        var sigma = Math.Max(1.3, 5.2 / _pitch);
+        var radius = Math.Max(1, (int)Math.Ceiling(sigma * 3));
+        _kernel = new float[radius * 2 + 1];
+        double total = 0;
+        for (var k = -radius; k <= radius; k++) total += Math.Exp(-k * k / (2 * sigma * sigma));
+        for (var k = -radius; k <= radius; k++) _kernel[k + radius] = (float)(Math.Exp(-k * k / (2 * sigma * sigma)) / total);
+        _glowStrength = _pitch < 4 ? 0.7f : 0.5f;
+    }
+
+    /// <summary>The glow: the lit LEDs as a tiny picture, blurred; later stretched over the panel.</summary>
+    private void BlurGlow()
+    {
+        int n = _cols * _rows, radius = _kernel.Length / 2;
+        Array.Clear(_glowScratch);
+        for (var y = 0; y < _rows; y++)
+        {
+            for (var x = 0; x < _cols; x++)
+            {
+                var value = _shown[y * _cols + x];
+                if (value == 0 || value > 2) continue;
+                var rgb = _palette[value];
+                float r = ((rgb >> 16) & 255) / 255f, g = ((rgb >> 8) & 255) / 255f, b = (rgb & 255) / 255f;
+                for (var k = -radius; k <= radius; k++)   // spread this LED along its row
+                {
+                    var xx = x + k;
+                    if (xx < 0 || xx >= _cols) continue;
+                    var w = _kernel[k + radius];
+                    var d = (y * _cols + xx) * 4;
+                    _glowScratch[d] += r * w;
+                    _glowScratch[d + 1] += g * w;
+                    _glowScratch[d + 2] += b * w;
+                    _glowScratch[d + 3] += w;
+                }
+            }
+        }
+        for (var i = 0; i < n; i++)                         // then down the columns
+        {
+            int x = i % _cols, y = i / _cols;
+            float r = 0, g = 0, b = 0, a = 0;
+            for (var k = -radius; k <= radius; k++)
+            {
+                var yy = y + k;
+                if (yy < 0 || yy >= _rows) continue;
+                var w = _kernel[k + radius];
+                var s = (yy * _cols + x) * 4;
+                r += _glowScratch[s] * w;
+                g += _glowScratch[s + 1] * w;
+                b += _glowScratch[s + 2] * w;
+                a += _glowScratch[s + 3] * w;
+            }
+            _glow[i * 4] = r;
+            _glow[i * 4 + 1] = g;
+            _glow[i * 4 + 2] = b;
+            _glow[i * 4 + 3] = a;
+        }
+    }
+
+    /// <summary>Redraws the LEDs in a block of the matrix: dots, then glow, then reflections.</summary>
+    private void ComposePanel(int minC, int minR, int maxC, int maxR)
+    {
+        var p = _pitch;
+        var panelW = _cols * p;
+        for (var r = minR; r <= maxR; r++)
+        {
+            for (var py = 0; py < p; py++)
+            {
+                var y = _panelTop + r * p + py;
+                if (y < 0 || y >= Height) continue;
+                // Where this pixel row falls between LED rows, for sampling the glow.
+                var gy = (r * p + py + 0.5f) / p - 0.5f;
+                var gy0 = (int)MathF.Floor(gy);
+                var fy = gy - gy0;
+                int rowA = Math.Clamp(gy0, 0, _rows - 1), rowB = Math.Clamp(gy0 + 1, 0, _rows - 1);
+                for (var c = minC; c <= maxC; c++)
+                {
+                    var value = _shown[r * _cols + c];
+                    var sprite = _sprites[value <= 2 ? value : 0];
+                    for (var px = 0; px < p; px++)
+                    {
+                        var x = _panelLeft + c * p + px;
+                        if (x < 0 || x >= Width) continue;
+                        var pixel = sprite[py * p + px];
+                        float red = ((pixel >> 16) & 255) / 255f, green = ((pixel >> 8) & 255) / 255f, blue = (pixel & 255) / 255f;
+
+                        // Glow, sampled smoothly between LEDs and blended as light ("screen").
+                        var gx = (c * p + px + 0.5f) / p - 0.5f;
+                        var gx0 = (int)MathF.Floor(gx);
+                        var fx = gx - gx0;
+                        int colA = Math.Clamp(gx0, 0, _cols - 1), colB = Math.Clamp(gx0 + 1, 0, _cols - 1);
+                        int i00 = (rowA * _cols + colA) * 4, i10 = (rowA * _cols + colB) * 4, i01 = (rowB * _cols + colA) * 4, i11 = (rowB * _cols + colB) * 4;
+                        float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+                        var glowR = _glow[i00] * w00 + _glow[i10] * w10 + _glow[i01] * w01 + _glow[i11] * w11;
+                        var glowG = _glow[i00 + 1] * w00 + _glow[i10 + 1] * w10 + _glow[i01 + 1] * w01 + _glow[i11 + 1] * w11;
+                        var glowB = _glow[i00 + 2] * w00 + _glow[i10 + 2] * w10 + _glow[i01 + 2] * w01 + _glow[i11 + 2] * w11;
+                        red += _glowStrength * glowR * (1 - red);
+                        green += _glowStrength * glowG * (1 - green);
+                        blue += _glowStrength * glowB * (1 - blue);
+
+                        // Reflections on the glass in front of the LEDs.
+                        var over = _overlay[(r * p + py) * panelW + c * p + px];
+                        var keep = 1 - ((over >> 24) & 255) / 255f;
+                        red = red * keep + ((over >> 16) & 255) / 255f;
+                        green = green * keep + ((over >> 8) & 255) / 255f;
+                        blue = blue * keep + (over & 255) / 255f;
+
+                        Pixels[y * Width + x] = Pack(red, green, blue);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- Housing ----------
+
+    private void DrawBackdrop()
+    {
+        float u = _pitch, ox = _originX, oy = _originY;
+
+        // Wall: lighter at the top centre, falling off to near black.
+        Parallel.For(0, Height, y =>
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                var t = MathF.Sqrt(Sq((x + 0.5f - Width / 2f) / (Width * 1.2f)) + Sq((y + 0.5f) / (Height * 0.9f)));
+                _backdrop[y * Width + x] = unchecked((int)0xFF000000) | Gradient(t, WallStops);
+            }
+        });
+
+        // Bracket arm running off to the left wall.
+        Fill(0, oy + 52 * u, ox + 12 * u, 13 * u, 0, (x, y) => Gradient((y - (oy + 52 * u)) / (13 * u), ArmStops), 1);
+
+        // The steel box behind the glass, with a soft shadow under it; its lower edge shows under the front.
+        float bx = ox + 9 * u, by = oy + 30 * u, bw = 266 * u, bh = 104 * u;
+        var spread = 14 * u;
+        for (var y = (int)(by - spread); y < by + bh + 6 * u + spread; y++)
+        {
+            for (var x = (int)(bx - spread); x < bx + bw + spread; x++)
+            {
+                if (x < 0 || y < 0 || x >= Width || y >= Height) continue;
+                var d = RoundRect(x + 0.5f, y + 0.5f, bx, by + 6 * u, bw, bh, 5 * u);
+                var a = 0.45f * Sq(Math.Clamp(1 - d / spread, 0, 1));
+                if (a > 0) _backdrop[y * Width + x] = unchecked((int)0xFF000000) | Over(_backdrop[y * Width + x], 0x000000, a);
+            }
+        }
+        Fill(bx, by, bw, bh, 5 * u, (x, y) => Gradient((y - by) / bh, BoxStops), 1);
+
+        // Glass front: a lighter line under its lower edge, a grey rim, then black.
+        float gw = GlassW * u, gh = GlassH * u, gr = GlassRadius * u;
+        Fill(ox, oy + u, gw, gh, gr, (_, _) => 0x3A3C40, 1);
+        Fill(ox, oy, gw, gh, gr, (_, _) => 0x1C1D20, 1);
+        Fill(ox + 1.2f * u, oy + 1.2f * u, gw - 2.4f * u, gh - 2.4f * u, gr - 1.2f * u, (_, _) => 0x000000, 1);
+        Fill(ox + 1.7f * u, oy + 1.7f * u, gw - 3.4f * u, gh - 3.4f * u, gr - 1.7f * u, (_, _) => 0x050506, 1);
+
+        DrawGlassOverlay();
+    }
+
+    /// <summary>
+    /// What lies on the glass: the two pictograms with the light sensor, and the reflections of the
+    /// ceiling. Over the bezel it is painted straight into the backdrop; over the LED matrix it is
+    /// kept aside, to be laid over the dots each time they change.
+    /// </summary>
+    private void DrawGlassOverlay()
+    {
+        float u = _pitch;
+        int gw = (int)(GlassW * u), gh = (int)(GlassH * u), panelW = _cols * _pitch, panelH = _rows * _pitch;
+        var pins = PinOutlines(u);
+        float icon = 8 * u, sensor = 2.6f * u, gap = 3.2f * u;
+        var marksLeft = (gw - (icon * 2 + sensor + gap * 2)) / 2;
+        var marksTop = gh - 3.5f * u - icon;
+        var sensorX = marksLeft + icon + gap + sensor / 2;
+        var sensorY = marksTop + icon / 2;
+        var strokeHalf = 0.8f * icon / 24;
+
+        // Rows are independent, and this is the slowest part of starting up: use every core.
+        Parallel.For(0, gh, y =>
+        {
+            for (var x = 0; x < gw; x++)
+            {
+                float px = x + 0.5f, py = y + 0.5f;
+                var inside = Coverage(RoundRect(px, py, 0, 0, gw, gh, GlassRadius * u));
+                if (inside <= 0) continue;
+                float a = 0, r = 0, g = 0, b = 0;                       // premultiplied, in 0…1
+                void Paint(int rgb, float alpha)
+                {
+                    alpha *= inside;
+                    if (alpha <= 0) return;
+                    r = r * (1 - alpha) + ((rgb >> 16) & 255) / 255f * alpha;
+                    g = g * (1 - alpha) + ((rgb >> 8) & 255) / 255f * alpha;
+                    b = b * (1 - alpha) + (rgb & 255) / 255f * alpha;
+                    a = a * (1 - alpha) + alpha;
+                }
+
+                // Pictograms and the sensor between them.
+                if (py > marksTop - u && py < marksTop + icon + u)
+                {
+                    for (var k = 0; k < 2; k++)
+                    {
+                        var left = marksLeft + k * (icon + gap + sensor + gap);
+                        if (px < left - u || px > left + icon + u) continue;
+                        var d = float.MaxValue;
+                        foreach (var line in pins[k]) d = Math.Min(d, DistanceToPolyline(px - left, py - marksTop, line));
+                        Paint(0x6D7076, Coverage(d - strokeHalf));
+                    }
+                    var ds = MathF.Sqrt(Sq(px - sensorX) + Sq(py - sensorY));
+                    Paint(0x16171A, Coverage(ds - sensor / 2));
+                    Paint(0xFFFFFF, 0.06f * Coverage(MathF.Abs(ds - sensor / 2) - 0.15f * u));
+                }
+
+                // Reflections, in LED pitches as in the page's SVG.
+                float sx = px / u, sy = py / u;
+                var ceiling = sy < 67 ? PolygonCoverage(sx, sy, CeilingReflection, u) : 0;
+                if (ceiling > 0)
+                {
+                    var t = Math.Clamp((sx * 71 + sy * 66) / (71f * 71 + 66 * 66), 0, 1);
+                    var alpha = t < 0.7f ? Lerp(0.11f, 0.04f, t / 0.7f) : Lerp(0.04f, 0.015f, (t - 0.7f) / 0.3f);
+                    Paint(0xFFFFFF, alpha * ceiling);
+                }
+                foreach (var (x0, y0, x1, y1) in Seams)
+                {
+                    if (sy > y1 + 1 || sx < x1 - 1 || sx > x0 + 1) continue;
+                    var d = DistanceToSegment(sx, sy, x0, y0, x1, y1) * u;
+                    Paint(0x000000, 0.55f * Coverage(d - 0.3f * u));
+                }
+                var glint = sx > 105 && sx < 173 ? PolygonCoverage(sx, sy, Glint, u) : 0;
+                if (glint > 0)
+                {
+                    var across = (sx - 106) / 66;
+                    Paint(0xFFFFFF, 0.056f * (1 - MathF.Abs(across * 2 - 1)) * glint);
+                }
+                if (a <= 0) continue;
+
+                int lx = x - PanelX * _pitch, ly = y - PanelY * _pitch;
+                if (lx >= 0 && ly >= 0 && lx < panelW && ly < panelH)
+                {
+                    _overlay[ly * panelW + lx] = ((int)(a * 255 + 0.5f) << 24) | Pack(r, g, b) & 0xFFFFFF;
+                    continue;
+                }
+                int wx = _originX + x, wy = _originY + y;
+                if (wx < 0 || wy < 0 || wx >= Width || wy >= Height) continue;
+                var under = _backdrop[wy * Width + wx];
+                _backdrop[wy * Width + wx] = Pack(
+                    ((under >> 16) & 255) / 255f * (1 - a) + r,
+                    ((under >> 8) & 255) / 255f * (1 - a) + g,
+                    (under & 255) / 255f * (1 - a) + b);
+            }
+        });
+    }
+
+    private static readonly (float T, int Rgb)[] WallStops = [(0, 0x3B3D42), (0.45f, 0x232427), (1, 0x131416)];
+    private static readonly (float T, int Rgb)[] ArmStops = [(0, 0x0D0D0E), (0.55f, 0x222326), (1, 0x0B0B0C)];
+    private static readonly (float T, int Rgb)[] BoxStops = [(0, 0x17181A), (0.78f, 0x2C2E31), (0.9f, 0x55585C), (1, 0x1D1E20)];
+    private static readonly (float X, float Y)[] CeilingReflection = [(0, 0), (284, 0), (284, 40), (206, 58), (120, 50), (0, 66)];
+    private static readonly (float X, float Y)[] Glint = [(150, 0), (172, 0), (128, 124), (106, 124)];
+    private static readonly (float, float, float, float)[] Seams = [(92, 0, 78, 53), (176, 0, 163, 54), (246, 0, 240, 49)];
+
+    /// <summary>The two map-pin pictograms as polylines, in pixels within an 8-pitch square.</summary>
+    private static (float X, float Y)[][][] PinOutlines(float u)
+    {
+        var scale = 8 * u / 24;
+        var pin = new List<(float, float)>();
+        void Cubic((float X, float Y) a, (float X, float Y) c1, (float X, float Y) c2, (float X, float Y) b)
+        {
+            for (var i = 0; i <= 16; i++)
+            {
+                float t = i / 16f, m = 1 - t;
+                pin.Add(((m * m * m * a.X + 3 * m * m * t * c1.X + 3 * m * t * t * c2.X + t * t * t * b.X) * scale,
+                         (m * m * m * a.Y + 3 * m * m * t * c1.Y + 3 * m * t * t * c2.Y + t * t * t * b.Y) * scale));
+            }
+        }
+        Cubic((12, 22), (8, 17.4f), (5, 14), (5, 10.5f));
+        for (var i = 0; i <= 24; i++)
+        {
+            var angle = MathF.PI + MathF.PI * i / 24;                 // over the top, left to right
+            pin.Add(((12 + 7 * MathF.Cos(angle)) * scale, (10.5f + 7 * MathF.Sin(angle)) * scale));
+        }
+        Cubic((19, 10.5f), (19, 14), (16, 17.4f), (12, 22));
+        (float, float)[] Circle(float radius) =>
+            Enumerable.Range(0, 33).Select(i => ((12 + radius * MathF.Cos(i * MathF.Tau / 32)) * scale, (10.5f + radius * MathF.Sin(i * MathF.Tau / 32)) * scale)).ToArray();
+        (float, float)[] letter = new[] { (8.3f, 13.5f), (9.8f, 8f), (12f, 11.6f), (14.2f, 8f), (15.7f, 13.5f) }.Select(p => (p.Item1 * scale, p.Item2 * scale)).ToArray();
+        var outline = pin.ToArray();
+        return [[outline, Circle(3.6f), Circle(1)], [outline, letter]];
+    }
+
+    // ---------- Small helpers ----------
+
+    /// <summary>Paints a (rounded) rectangle into the backdrop with anti-aliased edges.</summary>
+    private void Fill(float x, float y, float w, float h, float radius, Func<float, float, int> color, float alpha)
+    {
+        for (var py = Math.Max(0, (int)MathF.Floor(y)); py < Math.Min(Height, (int)MathF.Ceiling(y + h)); py++)
+        {
+            for (var px = Math.Max(0, (int)MathF.Floor(x)); px < Math.Min(Width, (int)MathF.Ceiling(x + w)); px++)
+            {
+                var coverage = Coverage(RoundRect(px + 0.5f, py + 0.5f, x, y, w, h, Math.Max(0, radius)));
+                if (coverage <= 0) continue;
+                _backdrop[py * Width + px] = unchecked((int)0xFF000000) | Over(_backdrop[py * Width + px], color(px + 0.5f, py + 0.5f), coverage * alpha);
+            }
+        }
+    }
+
+    /// <summary>Signed distance from a point to a rounded rectangle's edge (negative inside).</summary>
+    private static float RoundRect(float px, float py, float x, float y, float w, float h, float radius)
+    {
+        float qx = MathF.Abs(px - (x + w / 2)) - w / 2 + radius, qy = MathF.Abs(py - (y + h / 2)) - h / 2 + radius;
+        return MathF.Sqrt(Sq(Math.Max(qx, 0)) + Sq(Math.Max(qy, 0))) + Math.Min(Math.Max(qx, qy), 0) - radius;
+    }
+
+    /// <summary>How much of a pixel a shape covers, given the signed distance of its centre to the edge.</summary>
+    private static float Coverage(float distance) => Math.Clamp(0.5f - distance, 0, 1);
+
+    private static float DistanceToSegment(float px, float py, float x0, float y0, float x1, float y1)
+    {
+        float dx = x1 - x0, dy = y1 - y0;
+        var length = dx * dx + dy * dy;
+        var t = length == 0 ? 0 : Math.Clamp(((px - x0) * dx + (py - y0) * dy) / length, 0, 1);
+        return MathF.Sqrt(Sq(px - (x0 + t * dx)) + Sq(py - (y0 + t * dy)));
+    }
+
+    private static float DistanceToPolyline(float px, float py, (float X, float Y)[] points)
+    {
+        var d = float.MaxValue;
+        for (var i = 0; i + 1 < points.Length; i++) d = Math.Min(d, DistanceToSegment(px, py, points[i].X, points[i].Y, points[i + 1].X, points[i + 1].Y));
+        return d;
+    }
+
+    /// <summary>Coverage of a pixel by a polygon given in LED pitches; `u` converts distances to pixels.</summary>
+    private static float PolygonCoverage(float sx, float sy, (float X, float Y)[] polygon, float u)
+    {
+        var inside = false;
+        var distance = float.MaxValue;
+        for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
+        {
+            var (xi, yi) = polygon[i];
+            var (xj, yj) = polygon[j];
+            if ((yi > sy) != (yj > sy) && sx < (xj - xi) * (sy - yi) / (yj - yi) + xi) inside = !inside;
+            distance = Math.Min(distance, DistanceToSegment(sx, sy, xi, yi, xj, yj));
+        }
+        return Coverage((inside ? -distance : distance) * u);
+    }
+
+    private static int Gradient(float t, (float T, int Rgb)[] stops)
+    {
+        if (t <= stops[0].T) return stops[0].Rgb;
+        for (var i = 1; i < stops.Length; i++)
+        {
+            if (t > stops[i].T) continue;
+            var f = (t - stops[i - 1].T) / (stops[i].T - stops[i - 1].T);
+            int a = stops[i - 1].Rgb, b = stops[i].Rgb;
+            return Pack(Lerp(((a >> 16) & 255) / 255f, ((b >> 16) & 255) / 255f, f),
+                        Lerp(((a >> 8) & 255) / 255f, ((b >> 8) & 255) / 255f, f),
+                        Lerp((a & 255) / 255f, (b & 255) / 255f, f)) & 0xFFFFFF;
+        }
+        return stops[^1].Rgb;
+    }
+
+    /// <summary>`color` over `under` at the given opacity; returns 0xRRGGBB.</summary>
+    private static int Over(int under, int color, float alpha)
+    {
+        alpha = Math.Clamp(alpha, 0, 1);
+        return Pack(Lerp(((under >> 16) & 255) / 255f, ((color >> 16) & 255) / 255f, alpha),
+                    Lerp(((under >> 8) & 255) / 255f, ((color >> 8) & 255) / 255f, alpha),
+                    Lerp((under & 255) / 255f, (color & 255) / 255f, alpha)) & 0xFFFFFF;
+    }
+
+    private static int Pack(float r, float g, float b) =>
+        unchecked((int)0xFF000000) | (Channel(r) << 16) | (Channel(g) << 8) | Channel(b);
+
+    private static int Channel(float v) => (int)(Math.Clamp(v, 0, 1) * 255 + 0.5f);
+    private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+    private static float Sq(float v) => v * v;
+
+    private static int ParseColor(string hex, int fallback)
+    {
+        var digits = hex.StartsWith('#') ? hex[1..] : hex;
+        return digits.Length == 6 && int.TryParse(digits, System.Globalization.NumberStyles.HexNumber, null, out var value) ? value : fallback;
+    }
+}
