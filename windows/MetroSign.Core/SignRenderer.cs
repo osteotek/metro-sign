@@ -27,11 +27,13 @@ public sealed class SignRenderer
     private readonly byte[] _shown;              // LEDs as last drawn (255 = not drawn yet)
     private readonly float[] _glow;              // blurred lit LEDs, premultiplied RGBA per LED
     private readonly float[] _glowScratch;
-    private readonly int[][] _sprites = new int[3][];
+    private int[][] _sprites = [];               // one LED cell per palette index
+    private int[] _palette = [];
     private float _glowStrength;
     private float[] _kernel = [];
 
-    public SignRenderer(int width, int height, int cols, int rows, string textColor, string lineColor)
+    /// <param name="palette">Colour of every palette index as "#RRGGBB"; index 0 is an unlit LED.</param>
+    public SignRenderer(int width, int height, int cols, int rows, IReadOnlyList<string> palette)
     {
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
@@ -52,24 +54,20 @@ public sealed class SignRenderer
         _glowScratch = new float[cols * rows * 4];
         Array.Fill(_shown, (byte)255);
 
-        SetColors(textColor, lineColor);
+        SetColors(palette);
         BuildGlowKernel();
         DrawBackdrop();
         Array.Copy(_backdrop, Pixels, Pixels.Length);
     }
 
     /// <summary>Changes the palette; the next Update redraws every LED.</summary>
-    public void SetColors(string textColor, string lineColor)
+    public void SetColors(IReadOnlyList<string> palette)
     {
-        _sprites[0] = Sprite(null);
-        _sprites[1] = Sprite(ParseColor(textColor, 0xF2F6FF));
-        _sprites[2] = Sprite(ParseColor(lineColor, 0x2FB5D2));
-        _palette[1] = ParseColor(textColor, 0xF2F6FF);
-        _palette[2] = ParseColor(lineColor, 0x2FB5D2);
+        _palette = palette.Select(c => ParseColor(c, 0xFFFFFF)).ToArray();
+        _sprites = _palette.Select((rgb, index) => Sprite(index == 0 ? null : rgb)).ToArray();
+        if (_sprites.Length == 0) _sprites = [Sprite(null)];
         Array.Fill(_shown, (byte)255);
     }
-
-    private readonly int[] _palette = new int[3];
 
     /// <summary>
     /// Draws a new LED matrix (cols × rows palette indices). Returns the rectangle of Pixels that
@@ -168,7 +166,7 @@ public sealed class SignRenderer
             for (var x = 0; x < _cols; x++)
             {
                 var value = _shown[y * _cols + x];
-                if (value == 0 || value > 2) continue;
+                if (value == 0 || value >= _palette.Length) continue;
                 var rgb = _palette[value];
                 float r = ((rgb >> 16) & 255) / 255f, g = ((rgb >> 8) & 255) / 255f, b = (rgb & 255) / 255f;
                 for (var k = -radius; k <= radius; k++)   // spread this LED along its row
@@ -225,7 +223,7 @@ public sealed class SignRenderer
                 for (var c = minC; c <= maxC; c++)
                 {
                     var value = _shown[r * _cols + c];
-                    var sprite = _sprites[value <= 2 ? value : 0];
+                    var sprite = _sprites[value < _sprites.Length ? value : 0];
                     for (var px = 0; px < p; px++)
                     {
                         var x = _panelLeft + c * p + px;

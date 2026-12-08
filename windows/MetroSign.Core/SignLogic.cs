@@ -17,10 +17,11 @@ public sealed class SignLogic
 
     public int Width { get; }
     public int Height { get; }
-    /// <summary>Colour of palette index 1 (the text), as "#RRGGBB".</summary>
-    public string TextColor { get; }
-    /// <summary>Colour of palette index 2 (the line badge), as "#RRGGBB". Set by Configure.</summary>
-    public string LineColor { get; private set; } = "#2FB5D2";
+    /// <summary>
+    /// The colour of every palette index the frames use, as "#RRGGBB" ("" for index 0, an unlit
+    /// LED): the text, the line badge, then the car-load colours. Set by Configure.
+    /// </summary>
+    public IReadOnlyList<string> Palette { get; private set; } = [];
     public string Line { get; private set; } = "";
     public string Station { get; private set; } = "";
     /// <summary>True while the train strip is moving: ask for frames often, not once a second.</summary>
@@ -34,28 +35,34 @@ public sealed class SignLogic
         _engine.Execute(reader.ReadToEnd());
         Width = (int)_engine.Evaluate("MetroSign.width").AsNumber();
         Height = (int)_engine.Evaluate("MetroSign.height").AsNumber();
-        TextColor = _engine.Evaluate("MetroSign.textColor").AsString();
-        Configure(null, null);
+        Configure(new SaverOptions());
     }
 
     /// <summary>
-    /// Chooses the station. Unknown values fall back to the default. <paramref name="fixedCountdown"/>
-    /// freezes the countdown for testing: "MM:SS", or "none" for the arrival screen.
+    /// Applies the settings. Unknown lines or stations fall back to the default.
+    /// <paramref name="fixedCountdown"/> freezes the countdown for testing: "MM:SS", or "none" for
+    /// the arrival screen.
     /// </summary>
-    public void Configure(string? line, string? station, string? fixedCountdown = null)
+    public void Configure(SaverOptions options, string? fixedCountdown = null)
     {
-        _engine.SetValue("__line", line ?? "");
-        _engine.SetValue("__station", station ?? "");
+        _engine.SetValue("__line", options.Line ?? "");
+        _engine.SetValue("__station", options.Station ?? "");
+        _engine.SetValue("__headway", options.Headway);
+        _engine.SetValue("__languages", options.Languages);
+        _engine.SetValue("__arrival", options.ArrivalMessage ? "message" : "blank");
+        _engine.SetValue("__cars", options.Cars);
         _engine.SetValue("__fixed", fixedCountdown ?? "");
-        var chosen = _engine.Evaluate("MetroSign.configure({ line: __line, station: __station, fixed: __fixed || undefined })").AsObject();
+        var chosen = _engine.Evaluate(
+            "MetroSign.configure({ line: __line, station: __station, headway: __headway, languages: __languages, " +
+            "arrival: __arrival, cars: __cars, fixed: __fixed || undefined })").AsObject();
         Line = chosen.Get("line").AsString();
         Station = chosen.Get("station").AsString();
-        LineColor = chosen.Get("color").AsString();
+        Palette = chosen.Get("palette").AsArray().Select(c => c.AsString()).ToArray();
     }
 
     /// <summary>
     /// Reads the LED matrix for a moment in time into <paramref name="leds"/> (Width × Height palette
-    /// indices: 0 off, 1 text, 2 line colour). Returns whether it changed.
+    /// indices into Palette, 0 being off). Returns whether it changed.
     /// </summary>
     public bool Frame(DateTimeOffset now, byte[] leds)
     {

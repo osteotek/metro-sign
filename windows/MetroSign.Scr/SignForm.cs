@@ -15,6 +15,7 @@ internal sealed class SignForm : Form
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 33 };
     private readonly System.Windows.Forms.Timer _parentWatch = new() { Interval = 500 };
     private readonly Rectangle _screen;
+    private readonly int _display = 1; // which display's settings to show; the preview acts as the first
 
     private SignLogic? _logic;
     private SignRenderer? _renderer;
@@ -25,9 +26,10 @@ internal sealed class SignForm : Form
     private Point? _mouseStart;
 
     /// <summary>Full screen on one monitor; any key or mouse movement closes it.</summary>
-    public SignForm(Rectangle screen)
+    public SignForm(Rectangle screen, int display)
     {
         _screen = screen;
+        _display = display;
         Initialise();
         StartPosition = FormStartPosition.Manual;
         Bounds = screen;
@@ -96,12 +98,11 @@ internal sealed class SignForm : Form
             try
             {
                 var logic = new SignLogic();
-                var (line, station) = Settings.Load();
-                logic.Configure(line, station);
+                logic.Configure(SaverOptions.Read(Settings.Load(), _display));
                 // A window too small for one pixel per LED (the preview box) is drawn larger and scaled down.
                 var factor = 1;
                 while (factor < 8 && Math.Min(size.Width * factor * 0.94 / 284, size.Height * factor * 0.9 / 134) < 1) factor++;
-                var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.TextColor, logic.LineColor);
+                var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette);
                 BeginInvoke(() => Start(logic, renderer));
             }
             catch (Exception error)

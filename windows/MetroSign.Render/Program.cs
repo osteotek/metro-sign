@@ -5,7 +5,9 @@
 //
 // FIXED freezes the countdown ("02:48", "none" for the arrival screen, "run" to leave it running);
 // TIME is the moment shown, e.g. 2026-12-03T19:11:42Z. With SOAK=N in the environment it then
-// steps N thirtieths of a second and reports timings.
+// steps N thirtieths of a second and reports timings. SETTINGS holds stored settings as
+// "Name=value;Name=value" (the names the saver keeps in the registry) and DISPLAY the display
+// number to render for.
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -25,15 +27,25 @@ var now = args.Length > 4 ? DateTimeOffset.Parse(args[4]) : DateTimeOffset.UtcNo
 var clock = Stopwatch.StartNew();
 var logic = new SignLogic();
 var logicMs = clock.ElapsedMilliseconds;
-logic.Configure(Environment.GetEnvironmentVariable("LINE"), Environment.GetEnvironmentVariable("STATION"), fixedCountdown);
+var stored = (Environment.GetEnvironmentVariable("SETTINGS") ?? "")
+    .Split(';', StringSplitOptions.RemoveEmptyEntries)
+    .Select(pair => pair.Split('=', 2))
+    .Where(pair => pair.Length == 2)
+    .ToDictionary(pair => pair[0].Trim(), pair => pair[1].Trim());
+var display = int.TryParse(Environment.GetEnvironmentVariable("DISPLAY"), out var number) ? number : 1;
+var options = SaverOptions.Read(stored, display);
+logic.Configure(options, fixedCountdown);
 clock.Restart();
-var renderer = new SignRenderer(width, height, logic.Width, logic.Height, logic.TextColor, logic.LineColor);
+var renderer = new SignRenderer(width, height, logic.Width, logic.Height, logic.Palette);
 var housingMs = clock.ElapsedMilliseconds;
 var leds = new byte[logic.Width * logic.Height];
 logic.Frame(now, leds);
 clock.Restart();
 var dirty = renderer.Update(leds);
-Console.WriteLine($"{width} × {height}: logic {logicMs} ms, housing {housingMs} ms, first frame {clock.ElapsedMilliseconds} ms, changed area {dirty.Width} × {dirty.Height}; {logic.Line} {logic.Station}");
+Console.WriteLine($"{width} × {height}: logic {logicMs} ms, housing {housingMs} ms, first frame {clock.ElapsedMilliseconds} ms, changed area {dirty.Width} × {dirty.Height}; {logic.Line} {logic.Station}; {logic.Palette.Count} colours");
+// Settings survive being stored and read back, for the shared station and a display's own.
+var again = SaverOptions.Read(options.Write(new Dictionary<int, (string, string)> { [display] = (logic.Line, logic.Station), [display + 1] = ("1", "Сокольники") }), display);
+if (again != options with { Line = options.Line ?? again.Line, Station = options.Station ?? again.Station }) throw new InvalidOperationException($"settings changed when stored and read back: {options} → {again}");
 WritePng(args[0], renderer.Pixels, renderer.Width, renderer.Height);
 
 if (int.TryParse(Environment.GetEnvironmentVariable("SOAK"), out var steps) && steps > 0)

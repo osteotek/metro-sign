@@ -58,7 +58,8 @@ internal static class Program
 
     private static void RunFullScreen()
     {
-        var forms = Screen.AllScreens.Select(screen => new SignForm(screen.Bounds)).ToList();
+        // Displays are numbered 1, 2, … in Windows' own order; each can have its own station.
+        var forms = Screen.AllScreens.Select((screen, index) => new SignForm(screen.Bounds, index + 1)).ToList();
         foreach (var form in forms)
         {
             form.FormClosed += (_, _) => Application.Exit(); // leaving one screen leaves them all
@@ -90,22 +91,33 @@ internal static class Program
     }
 }
 
-/// <summary>The station the saver shows, kept in the registry under HKEY_CURRENT_USER.</summary>
+/// <summary>The saver's settings, kept as text values under one key in HKEY_CURRENT_USER.</summary>
 internal static class Settings
 {
     private const string Key = @"Software\MetroSignSaver";
 
-    public static (string? Line, string? Station) Load()
+    /// <summary>Everything stored, by name (see SaverOptions for the names).</summary>
+    public static Dictionary<string, string> Load()
     {
+        var stored = new Dictionary<string, string>();
         using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key);
-        return (key?.GetValue("Line") as string, key?.GetValue("Station") as string);
+        if (key is null) return stored;
+        foreach (var name in key.GetValueNames())
+        {
+            if (key.GetValue(name) is { } value) stored[name] = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        }
+        return stored;
     }
 
-    public static void Save(string line, string station)
+    /// <summary>Replaces what is stored with these values.</summary>
+    public static void Save(IReadOnlyDictionary<string, string> values)
     {
         using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
-        key.SetValue("Line", line);
-        key.SetValue("Station", station);
+        foreach (var name in key.GetValueNames())
+        {
+            if (!values.ContainsKey(name)) key.DeleteValue(name, throwOnMissingValue: false);
+        }
+        foreach (var (name, value) in values) key.SetValue(name, value);
     }
 }
 
