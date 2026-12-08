@@ -104,3 +104,7 @@ python3 tools/compare-grid.py /tmp/rendered.txt /tmp/sampled.txt
 The station list comes from the English Wikipedia page "List of Moscow Metro stations" (CC BY-SA 4.0), read on 8 December 2026; `python3 tools/build-stations.py` refreshes it. Badge colours are the metro's map colours, brightened where too dark to show as lit LEDs; only line 11's colour is taken from photos of the sign. The Central Diameters (D lines) are not included.
 
 Not built: the row of green segments under the digits and the two-train layout for fork stations, both seen or described in other references but absent from the sign in the source photos.
+
+## Licence
+
+[MIT](LICENSE). The station list in `src/stations.js` is derived from Wikipedia and stays under CC BY-SA 4.0.
