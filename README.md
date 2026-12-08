@@ -58,6 +58,8 @@ This was checked in Chrome's phone emulation, not on a physical phone.
 
 ## macOS screen saver
 
+A built copy is on the [releases page](https://github.com/osteotek/metro-sign/releases/latest) (`MetroSign-macOS.zip`).
+
 The same sign as a native screen saver. It has no web view (web views inside screen savers go blank on recent macOS): the fonts, layout and train simulation are this project's JavaScript, run in the system's JavaScript engine, and the dots, glow and housing are drawn with Core Graphics.
 
 ```sh
@@ -71,6 +73,8 @@ The bundle is signed ad hoc, which is fine on the Mac that built it. For another
 `saver/render-test.swift` loads the built bundle and renders frames to PNG, which is how the drawing was checked; a frame scores 0.88 structural similarity against the page in Chrome at the same size, the difference being the backdrop and anti-aliasing. The saver was not run under the system's own screen saver host while building it.
 
 ## Windows screen saver
+
+A built copy is on the [releases page](https://github.com/osteotek/metro-sign/releases/latest) (`MetroSign-Windows.zip`).
 
 The same sign as a Windows screen saver, built the same way as the Mac one: no web view, the shared JavaScript run in an embedded engine ([Jint](https://github.com/sebastienros/jint)), and the dots, glow and housing drawn by a small software renderer.
 
