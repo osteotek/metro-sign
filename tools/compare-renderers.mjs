@@ -134,7 +134,7 @@ async function main() {
     renderers.push({
       name: 'page',
       async render(scene, file) {
-        const url = `${base}?lang=${lang}&fixed=${scene.fixed}&at=${encodeURIComponent(new Date(MOMENT).toISOString())}`;
+        const url = `${base}?lang=${lang}&cars=1&fixed=${scene.fixed}&at=${encodeURIComponent(new Date(MOMENT).toISOString())}`;
         await run(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${profile}`,
           `--window-size=${WIDTH},${HEIGHT}`, '--virtual-time-budget=3000', `--screenshot=${file}`, url], { timeout: 120_000 });
         if (!existsSync(file)) throw new Error('Chrome did not produce a screenshot');
@@ -148,7 +148,8 @@ async function main() {
   if (existsSync(macTool) && existsSync(macBundle)) {
     renderers.push({
       name: 'Mac saver',
-      render: (scene, file) => run(macTool, [macBundle, file, String(WIDTH), String(HEIGHT), '1', scene.fixed, String(MOMENT)]),
+      render: (scene, file) => run(macTool, [macBundle, file, String(WIDTH), String(HEIGHT), '1', scene.fixed, String(MOMENT)],
+        { env: { ...process.env, SETTINGS: '{"cars":true}' } }),
     });
   } else missing.push('Mac saver (build it with saver/build.sh and compile saver/render-test.swift)');
 
@@ -157,7 +158,7 @@ async function main() {
     renderers.push({
       name: 'Windows saver',
       render: (scene, file) => run('dotnet', [winTool, file, String(WIDTH), String(HEIGHT), scene.fixed, new Date(MOMENT).toISOString()],
-        { env: { ...process.env, SETTINGS: '', DISPLAY: '1' } }),
+        { env: { ...process.env, SETTINGS: 'Cars=1', DISPLAY: '1' } }),
     });
   } else missing.push('Windows saver (build it with windows/build.sh)');
 

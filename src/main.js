@@ -56,7 +56,7 @@ function readConfig() {
     seams: q.get('seams') === '1',
     arrival: (q.get('arrival') ?? settings.arrival) === 'blank' ? 'blank' : 'message',
     // The car-load row under the countdown, as on the sign's newer firmware.
-    cars: q.has('cars') ? q.get('cars') !== '0' : settings.cars !== false,
+    cars: q.has('cars') ? q.get('cars') !== '0' : settings.cars === true,
     // Live arrivals through server.mjs; `platform` names the station the sign hangs at.
     live: q.get('live') === '1',
     awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing

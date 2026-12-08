@@ -33,7 +33,7 @@ export function lines() {
  *   headway: seconds between trains (default 180), dwell: seconds at the platform (8),
  *   languages: 'ru,en' (default) | 'ru' | 'en',
  *   arrival: 'message' (default) | 'blank', as on the real sign,
- *   cars: false to hide the car-load row,
+ *   cars: true to show the car-load row,
  *   fixed: freezes the countdown for testing: 'MM:SS', or 'none' for the arrival screen
  * }
  * Returns { line, station, color, palette }: what was chosen, and the colour of every palette
@@ -54,7 +54,7 @@ export function configure(options = {}) {
     period: 6,
     timeZone: 'Europe/Moscow',
     arrival: options.arrival === 'blank' ? 'blank' : 'message',
-    cars: options.cars !== false && options.cars !== 'false' && options.cars !== 0,
+    cars: options.cars === true || options.cars === 'true' || options.cars === 1,
   };
   sim = new TrainSim({ headway: Number(options.headway) || 180, dwell: Number(options.dwell) || 8 });
   const frozen = typeof options.fixed === 'string' && (options.fixed === 'none' || options.fixed.includes(':'));

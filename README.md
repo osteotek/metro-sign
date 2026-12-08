@@ -52,7 +52,7 @@ The same dialog has a **Settings** block: the time between trains, the languages
 
 ## The car-load row
 
-Under the countdown, a row of segments shows how full each car of the coming train is: green, yellow, orange, red. The sign's newer firmware has this row (it is in photos from other stations; the sign in the source photos does not show it), so it is on by default and can be switched off in Settings. The loads are simulated, eight cars per train, unless live mode is on and the metro's feed reports them for that train.
+Under the countdown, a row of segments shows how full each car of the coming train is: green, yellow, orange, red. The sign's newer firmware has this row (it is in photos from other stations; the sign in the source photos does not show it), but it is off by default; switch it on in Settings or with `?cars=1`. The loads are simulated, eight cars per train, unless live mode is on and the metro's feed reports them for that train.
 
 ## On a phone
 
@@ -127,7 +127,7 @@ Every push to `main` that changes code is checked, and publishes new screen save
 | `headway` | `180` | Seconds between trains (each one varies by up to 10%) |
 | `dwell` | `8` | Seconds a train stays at the platform |
 | `arrival` | `message` | What to show while it does: `message`, or `blank` as on the real sign |
-| `cars` | on | `0` hides the car-load row |
+| `cars` | off | `1` shows the car-load row |
 | `lang` | `ru,en` | Languages to alternate; `ru` or `en` alone pins one |
 | `period` | `6` | Seconds each language stays on screen |
 | `tz` | `Europe/Moscow` | Time zone of the clock |

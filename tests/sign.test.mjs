@@ -435,11 +435,10 @@ test('the savers\' entry point applies their settings', () => {
   assert.deepEqual([chosen.line, chosen.station, chosen.color], ['1', 'Сокольники', '#D92B2C']);
   assert.deepEqual(chosen.palette.slice(0, 3), ['', saver.textColor, '#D92B2C']);
   assert.equal(chosen.palette.length, 7);
-  const withCars = saver.frame(t).data.slice();
-  assert.ok(lit({ data: withCars }, COLOR.high) > 0, 'the car row is on by default');
+  assert.equal(lit(saver.frame(t), COLOR.high), 0, 'the car row is off by default');
 
-  saver.configure({ line: '1', station: 'Сокольники', fixed: '01:34', cars: false });
-  assert.equal(lit(saver.frame(t), COLOR.high), 0);
+  saver.configure({ line: '1', station: 'Сокольники', fixed: '01:34', cars: true });
+  assert.ok(lit(saver.frame(t), COLOR.high) > 0);
 
   saver.configure({ fixed: '01:34', languages: 'en' });
   const english = saver.frame(t).data.slice();

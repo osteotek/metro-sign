@@ -12,7 +12,7 @@ public sealed record SaverOptions
     /// <summary>Show "Train arrived" while a train is at the platform; off blanks the digits, as on the real sign.</summary>
     public bool ArrivalMessage { get; init; } = true;
     /// <summary>Show the row that says how full each car is.</summary>
-    public bool Cars { get; init; } = true;
+    public bool Cars { get; init; }
 
     public static readonly (string Title, int Seconds)[] Headways =
         [("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)];
@@ -40,7 +40,7 @@ public sealed record SaverOptions
             Headway = stored.TryGetValue("Headway", out var headway) && int.TryParse(headway, out var seconds) && seconds > 0 ? seconds : 180,
             Languages = stored.TryGetValue("Languages", out var languages) && LanguageChoices.Any(c => c.Value == languages) ? languages : "ru,en",
             ArrivalMessage = !(stored.TryGetValue("Arrival", out var arrival) && arrival == "blank"),
-            Cars = !(stored.TryGetValue("Cars", out var cars) && cars == "0"),
+            Cars = stored.TryGetValue("Cars", out var cars) && cars == "1",
         };
     }
 

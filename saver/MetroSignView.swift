@@ -609,7 +609,7 @@ final class MetroSignView: ScreenSaverView {
         let language = setting("languages") as? String ?? "ru,en"
         languages.selectItem(at: Self.languageChoices.firstIndex { $0.value == language } ?? 0)
         arrival.state = (setting("arrival") as? String) == "blank" ? .off : .on
-        cars.state = (setting("cars") as? NSNumber)?.boolValue == false ? .off : .on
+        cars.state = (setting("cars") as? NSNumber)?.boolValue == true ? .on : .off
         sheet = window
         return window
     }
