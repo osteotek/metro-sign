@@ -12,6 +12,7 @@ import { drawScreen, fitName, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screen
 import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
 import { ledColor, matches } from '../src/picker.js';
+import { HOUSING, ledPitch } from '../src/layout.js';
 
 const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
 const EN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -240,4 +241,23 @@ test('station search matches either language and ignores case and ё', () => {
   const station = ['Семёновская', 'Semyonovskaya'];
   for (const q of ['', '  ', 'семенов', 'СЕМЁН', 'semyon', 'OVSK']) assert.ok(matches(station, q), q);
   assert.ok(!matches(station, 'цска'));
+});
+
+test('the sign fits the screen it is given, and fills an upright phone when turned', () => {
+  const fits = (width, height, dpr, rotated) => {
+    const u = ledPitch(width, height, dpr, rotated) / dpr;
+    const [w, h] = rotated ? [HOUSING.height * u, HOUSING.width * u] : [HOUSING.width * u, HOUSING.height * u];
+    return w <= width && h <= height;
+  };
+  for (const [w, h, dpr] of [[1300, 800, 1], [1512, 860, 2], [390, 844, 3], [844, 390, 3], [820, 1180, 2], [320, 568, 2]]) {
+    assert.ok(fits(w, h, dpr, false), `${w}×${h} upright`);
+    assert.ok(fits(w, h, dpr, true), `${w}×${h} turned`);
+    assert.ok(Number.isInteger(ledPitch(w, h, dpr)));
+  }
+  assert.equal(ledPitch(1300, 800, 1), 4, 'desktop size is unchanged');
+  // A 390 × 844 phone at 3× density: LEDs are twice as large with the sign turned.
+  assert.equal(ledPitch(390, 844, 3, false), 4);
+  assert.equal(ledPitch(390, 844, 3, true), 8);
+  assert.equal(ledPitch(844, 390, 3, false), 8, 'same size as holding the phone sideways');
+  assert.equal(ledPitch(10, 10, 1), 1, 'never less than one pixel per LED');
 });

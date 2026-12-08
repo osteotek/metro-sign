@@ -1,10 +1,8 @@
 import { Framebuffer } from './framebuffer.js';
 import { LedRenderer } from './led-renderer.js';
+import { ledPitch } from './layout.js';
 import { describe, drawScreen, PANEL, STRINGS, TRAIN_TRAVEL } from './screens.js';
 import { TrainSim, languageAt, clockAt } from './sim.js';
-
-// Size of the housing in LED pitches; keep in step with styles.css.
-const HOUSING = { width: 284, height: 134 };
 
 const TINTS = {
   white: '#f2f6ff',
@@ -51,6 +49,8 @@ function readConfig() {
     // Live arrivals through server.mjs; `platform` names the station the sign hangs at.
     live: q.get('live') === '1',
     awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
+    // Turn the sign a quarter turn to fill an upright phone: '1' always, '0' never, otherwise automatic.
+    rotate: q.get('rotate') === '1' ? true : q.get('rotate') === '0' ? false : null,
     platform: q.get('platform'),
     // Testing aids: ?fixed=01:34 or ?fixed=none freezes the countdown, ?at=2023-03-04T17:06 the clock.
     fixed: q.get('fixed'),
@@ -85,6 +85,7 @@ function trainOffset(state) {
 const config = readConfig();
 const sign = document.getElementById('sign');
 const scene = document.querySelector('.scene');
+const uprightTouchScreen = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
 const fb = new Framebuffer(PANEL.width, PANEL.height);
 const renderer = new LedRenderer(document.getElementById('leds'), document.getElementById('bloom'), {
   cols: PANEL.width,
@@ -134,10 +135,12 @@ function layout() {
   const style = getComputedStyle(scene);
   const width = scene.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const height = scene.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-  const phone = Math.min(width, height) < 500; // little room to spare: keep only a thin margin
-  const fit = Math.min((width * (phone ? 0.98 : 0.94)) / HOUSING.width, (height * (phone ? 0.96 : 0.9)) / HOUSING.height);
-  const pitch = Math.max(1, Math.floor(fit * dpr)); // whole device pixels per LED keeps the dots crisp
+  // Held upright, a touch screen is the wrong shape for the sign: lay the sign on its side so it
+  // fills the screen, and the reader turns the device instead.
+  const rotated = config.rotate ?? uprightTouchScreen.matches;
+  const pitch = ledPitch(width, height, dpr, rotated);
   sign.style.setProperty('--u', `${pitch / dpr}px`);
+  sign.classList.toggle('sign--rotated', rotated);
   renderer.resize(pitch);
   render();
 }
@@ -185,6 +188,7 @@ function tick() {
 
 window.addEventListener('resize', layout);
 window.visualViewport?.addEventListener('resize', layout);
+uprightTouchScreen.addEventListener('change', layout);
 
 // Keep the display on while the sign is visible. Browsers drop the lock whenever the page is
 // hidden, and some only grant it after a tap, so it is asked for again on both occasions.
