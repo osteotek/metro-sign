@@ -1,6 +1,7 @@
 import { Framebuffer } from './framebuffer.js';
 import { LedRenderer } from './led-renderer.js';
 import { ledPitch } from './layout.js';
+import { badgeIconURL } from './favicon.js';
 import { describe, drawScreen, PANEL, STRINGS } from './screens.js';
 import { TrainSim } from './sim.js';
 import { viewAt } from './view.js';
@@ -227,9 +228,13 @@ sign.addEventListener('click', () => {
 // The hidden button over the pictograms opens the station chooser (loaded on first use).
 let picker = null;
 
-/** The tab shows the station, in the sign's first language so it does not flip with the screen. */
+/**
+ * The tab shows the station, in the sign's first language so it does not flip with the screen,
+ * and its icon is the line badge as the sign draws it.
+ */
 function updateTitle() {
   document.title = config.names[config.languages[0]] ?? config.names.ru;
+  document.getElementById('favicon').href = badgeIconURL(config.line, config.lineColor);
 }
 
 function applyStation({ name, nameEn, line, color }) {

@@ -1,6 +1,9 @@
 // Draws the home-screen icons: a miniature of the sign, LED by LED, with the project's own fonts.
 //
-//   node tools/make-icons.mjs        → icons/icon-512.png, icon-192.png, apple-touch-icon.png
+//   node tools/make-icons.mjs        → icons/icon-512.png, icon-192.png, apple-touch-icon.png, favicon.png
+//
+// favicon.png is the line 11 badge, the icon the page shows before its script replaces it with
+// the chosen line's.
 //
 // No packages: the PNGs are encoded here with node:zlib.
 
@@ -12,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { Framebuffer } from '../src/framebuffer.js';
 import { name, badge } from '../src/fonts/name.js';
 import { digits } from '../src/fonts/digits.js';
+import { BADGE_SIZE } from '../src/screens.js';
+import { BADGE_DARK, badgeCells } from '../src/favicon.js';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'icons');
 const GRID = 80; // LEDs per side; the content stays inside the middle 80% so round masks do not clip it
@@ -86,13 +91,15 @@ function downsample(rgb, size, factor) {
   return out;
 }
 
-function png(rgb, size) {
+/** pixels: size × size, `channels` bytes each (3 = RGB, 4 = RGBA). */
+function png(pixels, size, channels = 3) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
-  header.set([8, 2, 0, 0, 0], 8); // 8 bits per channel, RGB, no interlace
-  const rows = Buffer.alloc(size * (size * 3 + 1));
-  for (let y = 0; y < size; y++) rgb.copy(rows, y * (size * 3 + 1) + 1, y * size * 3, (y + 1) * size * 3);
+  header.set([8, channels === 4 ? 6 : 2, 0, 0, 0], 8); // 8 bits per channel, colour type, no interlace
+  const stride = size * channels;
+  const rows = Buffer.alloc(size * (stride + 1));
+  for (let y = 0; y < size; y++) pixels.copy(rows, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', header),
@@ -106,4 +113,21 @@ const fb = drawSign();
 for (const [file, size] of [['icon-512.png', 512], ['icon-192.png', 192], ['apple-touch-icon.png', 180]]) {
   writeFileSync(join(OUT, file), png(downsample(render(fb, size * 4), size, 4), size));
   console.log(`icons/${file}  ${size} × ${size}`);
+}
+
+// The favicon: the badge at 3 pixels per LED, transparent outside the disc.
+{
+  const scale = 3;
+  const size = BADGE_SIZE * scale;
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const colours = { 1: [...hex('#2FB5D2'), 255], 2: [...hex(BADGE_DARK), 255] };
+  const pixels = Buffer.alloc(size * size * 4);
+  badgeCells('11').forEach((row, y) =>
+    row.forEach((cell, x) => {
+      if (!cell) return;
+      for (let j = 0; j < scale; j++) for (let i = 0; i < scale; i++) pixels.set(colours[cell], ((y * scale + j) * size + x * scale + i) * 4);
+    }),
+  );
+  writeFileSync(join(OUT, 'favicon.png'), png(pixels, size, 4));
+  console.log(`icons/favicon.png  ${size} × ${size}`);
 }

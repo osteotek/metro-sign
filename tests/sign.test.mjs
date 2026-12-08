@@ -8,7 +8,8 @@ import { small } from '../src/fonts/small.js';
 import { bold } from '../src/fonts/bold.js';
 import { name, badge } from '../src/fonts/name.js';
 import { digits, DIGIT_WIDTH, DIGIT_HEIGHT } from '../src/fonts/digits.js';
-import { drawScreen, fitName, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
+import { BADGE_SIZE, drawBadge, drawScreen, fitName, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
+import { badgeCells } from '../src/favicon.js';
 import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
 import { ledColor, matches } from '../src/picker.js';
@@ -284,4 +285,24 @@ test('the view for an instant follows language, clock and the train state', () =
   // Reduced motion, or the real sign's blank arrival: nothing moves.
   assert.deepEqual(Object.values(viewAt(t, config, { remaining: null, sinceArrival: 200, untilDeparture: 7800 }, true)).map((v) => v.trainOffset ?? v), [0, false]);
   assert.equal(viewAt(t, { ...config, arrival: 'blank' }, { remaining: null, sinceArrival: 200, untilDeparture: 7800 }).sliding, false);
+});
+
+test('the favicon badge is the badge on the sign', () => {
+  // Cut the badge out of a full screen and compare it with the one drawn on its own.
+  const screen = render({ line: '11' });
+  const alone = new Framebuffer(BADGE_SIZE, BADGE_SIZE);
+  drawBadge(alone, 0, 0, '11');
+  for (let y = 0; y < BADGE_SIZE; y++) for (let x = 0; x < BADGE_SIZE; x++) assert.equal(alone.get(x, y), screen.get(7 + x, 14 + y), `LED ${x},${y}`);
+
+  const cells = badgeCells('11');
+  assert.equal(cells.length, BADGE_SIZE);
+  assert.ok(cells.every((row) => row.length === BADGE_SIZE));
+  const count = (v) => cells.flat().filter((c) => c === v).length;
+  assert.ok(count(1) > 200, 'most of the disc is lit');
+  assert.ok(count(2) > 20, 'the number is cut out of it');
+  assert.equal(cells[0][0], 0, 'corners are outside the disc');
+  assert.equal(count(0) + count(1) + count(2), BADGE_SIZE * BADGE_SIZE);
+  // Disc cells are exactly the lit LEDs, number cells the dark ones inside the disc.
+  cells.forEach((row, y) => row.forEach((cell, x) => assert.equal(cell === 1, alone.get(x, y) === 2)));
+  assert.notDeepEqual(badgeCells('8А'), cells, 'another line has another number');
 });

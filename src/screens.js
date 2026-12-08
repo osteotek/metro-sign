@@ -10,6 +10,7 @@ import { digits, DIGIT_HEIGHT } from './fonts/digits.js';
 
 export const PANEL = { width: 256, height: 96 };
 export const COLOR = { off: 0, text: 1, line: 2 };
+export const BADGE_SIZE = 21; // the line badge is a disc this many LEDs across
 
 const X = 7; // content origin on the panel
 const Y = 5;
@@ -18,7 +19,7 @@ const CONTENT_WIDTH = 242;
 const LAYOUT = {
   label: { x: 0, y: 0 },
   clock: { right: CONTENT_WIDTH, y: 0 },
-  badge: { x: 0, y: 9, size: 21 },
+  badge: { x: 0, y: 9 },
   name: { x: 24, y: 13 },
   arrives: { x: 0, y: 33 },
   digits: { y: 43 },
@@ -74,6 +75,18 @@ function drawClipped(fb, font, text, x, y, color, maxRight) {
 }
 
 /**
+ * The line badge with its top-left at (x, y): a disc in the line colour with the line's number
+ * cut out of it as dark LEDs.
+ */
+export function drawBadge(fb, x, y, line) {
+  fb.fillDisc(x, y, BADGE_SIZE, COLOR.line);
+  const font = [...line].every((ch) => badge.has(ch)) ? badge : bold;
+  const left = x + Math.round((BADGE_SIZE - font.measure(line)) / 2);
+  const top = y + Math.floor((BADGE_SIZE - font.capHeight) / 2);
+  fb.drawText(font, line, left, top, COLOR.off);
+}
+
+/**
  * A train seen from the side as a strip of cars with a slanted nose, the shape the sign's
  * newer firmware uses for its car-load row. offset shifts it right (positive) or left of rest.
  */
@@ -109,12 +122,7 @@ export function drawScreen(fb, view) {
   fb.drawText(small, s.label, X + L.label.x, Y + L.label.y, COLOR.text);
   fb.drawText(small, `${view.date} ${view.time}`, X + L.clock.right, Y + L.clock.y, COLOR.text, 'right');
 
-  fb.fillDisc(X + L.badge.x, Y + L.badge.y, L.badge.size, COLOR.line);
-  // The line number is cut out of the disc: dark LEDs on the line colour.
-  const badgeFont = [...view.line].every((ch) => badge.has(ch)) ? badge : bold;
-  const badgeX = X + L.badge.x + Math.round((L.badge.size - badgeFont.measure(view.line)) / 2);
-  const badgeY = Y + L.badge.y + Math.floor((L.badge.size - badgeFont.capHeight) / 2);
-  fb.drawText(badgeFont, view.line, badgeX, badgeY, COLOR.off);
+  drawBadge(fb, X + L.badge.x, Y + L.badge.y, view.line);
 
   const name = fitName(view.name, nameFont, CONTENT_WIDTH - L.name.x);
   drawClipped(fb, nameFont, name, X + L.name.x, Y + L.name.y, COLOR.text, X + CONTENT_WIDTH);
