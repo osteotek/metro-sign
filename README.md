@@ -96,6 +96,7 @@ Every push to `main` publishes both screen savers as a [release](https://github.
 - **Version:** the highest `vMAJOR.MINOR` tag with `MINOR` + 1, stamped into both savers. To start a new major version, push a `vN.0` tag yourself and numbering continues from it.
 - **Changelog:** the release notes list the commits since the previous release, so commit subjects are what readers see.
 - **Skipping:** put `[skip release]` in the message of the last commit of a push to publish nothing for it.
+- **By hand:** the workflow can also be started from the Actions tab; it publishes whatever has not been released yet.
 
 `tools/package.sh 1.5` builds and zips both locally (macOS only), into `dist/`.
 

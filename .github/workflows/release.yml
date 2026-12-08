@@ -10,6 +10,7 @@ name: Release screen savers
 on:
   push:
     branches: [main]
+  workflow_dispatch: # or by hand: Actions → Release screen savers → Run workflow
 
 permissions:
   contents: write # to create the tag and the release
