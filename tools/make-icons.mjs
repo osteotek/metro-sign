@@ -1,6 +1,8 @@
 // Draws the home-screen icons: a miniature of the sign, LED by LED, with the project's own fonts.
 //
 //   node tools/make-icons.mjs        → icons/icon-512.png, icon-192.png, apple-touch-icon.png, favicon.png
+//   node tools/make-icons.mjs --mac-icon OUT.png   → the same miniature as a 1024 × 1024 macOS icon:
+//                                    a rounded square with clear margins (saver/build.sh uses it)
 //
 // favicon.png is the line 11 badge, the icon the page shows before its script replaces it with
 // the chosen line's.
@@ -24,13 +26,14 @@ const BACKGROUND = [8, 9, 10];
 const UNLIT = [17, 18, 21];
 const PALETTE = { 1: [242, 246, 255], 2: [47, 181, 210] };
 
-function drawSign() {
+/** top: the row the badge starts on; the digits end 65 rows below it. */
+function drawSign(top = 11) {
   const fb = new Framebuffer(GRID, GRID);
   const left = Math.floor((GRID - digits.measure('09')) / 2);
-  fb.fillDisc(left, 11, 19, 2);
-  fb.drawText(badge, '11', left + Math.round((19 - badge.measure('11')) / 2), 11 + 5, 0);
-  fb.drawText(name, 'ЦСКА', left + 23, 13, 1);
-  fb.drawText(digits, '09', left, 34, 1);
+  fb.fillDisc(left, top, 19, 2);
+  fb.drawText(badge, '11', left + Math.round((19 - badge.measure('11')) / 2), top + 5, 0);
+  fb.drawText(name, 'ЦСКА', left + 23, top + 2, 1);
+  fb.drawText(digits, '09', left, top + 23, 1);
   return fb;
 }
 
@@ -108,8 +111,50 @@ function png(pixels, size, channels = 3) {
   ]);
 }
 
-mkdirSync(OUT, { recursive: true });
+/**
+ * The miniature as a macOS icon: 1024 × 1024 RGBA, the picture on a rounded square of 824
+ * pixels in the middle, as Apple's icon grid has it, and clear around it.
+ */
+function macIcon(fb) {
+  const size = 1024;
+  const tile = 824;
+  const margin = (size - tile) / 2;
+  const radius = 186;
+  const factor = 2; // drawn at twice the size and averaged, for smooth dots and corners
+  const big = render(fb, tile * factor);
+  const pixels = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let sum = [0, 0, 0];
+      let inside = 0;
+      for (let j = 0; j < factor; j++) {
+        for (let i = 0; i < factor; i++) {
+          const px = x - margin + (i + 0.5) / factor;
+          const py = y - margin + (j + 0.5) / factor;
+          if (px < 0 || py < 0 || px >= tile || py >= tile) continue;
+          // Inside the rounded square: within `radius` of the nearest corner's centre, near a corner.
+          const cx = Math.min(Math.max(px, radius), tile - radius);
+          const cy = Math.min(Math.max(py, radius), tile - radius);
+          if ((px - cx) ** 2 + (py - cy) ** 2 > radius ** 2) continue;
+          const at = (Math.floor(py * factor) * tile * factor + Math.floor(px * factor)) * 3;
+          sum = [sum[0] + big[at], sum[1] + big[at + 1], sum[2] + big[at + 2]];
+          inside++;
+        }
+      }
+      if (inside) pixels.set([...sum.map((v) => Math.round(v / inside)), Math.round((255 * inside) / (factor * factor))], (y * size + x) * 4);
+    }
+  }
+  return png(pixels, size, 4);
+}
+
+const macIconAt = process.argv.indexOf('--mac-icon');
+if (macIconAt >= 0) {
+  writeFileSync(process.argv[macIconAt + 1], macIcon(drawSign(8))); // centred top to bottom on the square
+  process.exit(0);
+}
 const fb = drawSign();
+
+mkdirSync(OUT, { recursive: true });
 for (const [file, size] of [['icon-512.png', 512], ['icon-192.png', 192], ['apple-touch-icon.png', 180]]) {
   writeFileSync(join(OUT, file), png(downsample(render(fb, size * 4), size, 4), size));
   console.log(`icons/${file}  ${size} × ${size}`);

@@ -48,6 +48,17 @@ swiftc -swift-version 5 -O "$here/render-test.swift" -o "$out/render-test"
 sips -z 232 360 "$out/thumbnail-full.png" --out "$bundle/Contents/Resources/thumbnail.png" >/dev/null
 sips -z 464 720 "$out/thumbnail-full.png" --out "$bundle/Contents/Resources/thumbnail@2x.png" >/dev/null
 rm -f "$out/thumbnail-full.png"
+
+# The icon Finder shows for the bundle: the sign in miniature, in every size an .icns holds.
+iconset="$out/MetroSign.iconset"
+rm -rf "$iconset" && mkdir -p "$iconset"
+(cd "$root" && node tools/make-icons.mjs --mac-icon "$out/icon-1024.png")
+for size in 16 32 128 256 512; do
+  sips -z $size $size "$out/icon-1024.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z $((size * 2)) $((size * 2)) "$out/icon-1024.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/MetroSign.icns"
+rm -rf "$iconset" "$out/icon-1024.png"
 codesign --force --sign - "$bundle" >/dev/null
 echo "built $bundle"
 
