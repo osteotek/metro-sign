@@ -8,6 +8,16 @@ import { languageAt, clockAt } from './sim.js';
 export const SLIDE_IN_MS = 1600;
 export const SLIDE_OUT_MS = 1300;
 
+/**
+ * A frozen train state, for tests and screenshots: 'MM:SS' is a countdown stuck at that value
+ * (with a fixed set of car loads), 'none' a train standing at the platform.
+ */
+export function fixedState(text) {
+  if (text === 'none') return { remaining: null };
+  const [m, s] = String(text).split(':').map(Number);
+  return { remaining: (m || 0) * 60 + (s || 0), cars: ['low', 'low', 'medium', 'mediumHigh', 'high', 'medium', 'low', 'low'] };
+}
+
 /** Columns the train strip is away from its resting place, for a state from TrainSim.state(). */
 export function trainOffset(state) {
   if (state.sinceArrival === undefined) return 0;
@@ -23,10 +33,11 @@ export function trainOffset(state) {
 }
 
 /**
- * config: { names: { ru, en }, line, languages, period, timeZone, arrival, clock }
+ * config: { names: { ru, en }, line, languages, period, timeZone, arrival, cars, clock }
+ *         cars: show the car-load row under the countdown
  *         clock is optional: { date, time } to show instead of working it out from `now`, for
  *         hosts whose JavaScript engine cannot do time zones
- * state:  { remaining } or { remaining: null, sinceArrival, untilDeparture } (see TrainSim.state)
+ * state:  { remaining, cars } or { remaining: null, sinceArrival, untilDeparture } (see TrainSim.state)
  * still:  keep the train strip at rest (reduced motion)
  * Returns { view, sliding }: the argument for drawScreen(), and whether the strip is moving or
  * about to, which calls for redrawing many times a second instead of once.
@@ -44,6 +55,7 @@ export function viewAt(now, config, state, still = false) {
     remaining: state.remaining,
     arrival: config.arrival,
     trainOffset: animated ? trainOffset(state) : 0,
+    cars: config.cars && state.remaining != null ? (state.cars ?? null) : null,
   };
   const sliding = animated && (state.sinceArrival < SLIDE_IN_MS || state.untilDeparture < SLIDE_OUT_MS + 1000);
   return { view, sliding };

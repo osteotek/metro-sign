@@ -27,7 +27,8 @@ export function platformFor(lines, lineId, towards, platform) {
 export class LiveFeed {
   /**
    * target: { line, station, towards } from platformFor().
-   * onArrival(arrivalMs) is called after every successful poll that names a train.
+   * onArrival(arrivalMs, cars) is called after every successful poll that names a train; cars
+   * is how full each of its cars is, when the feed says.
    */
   constructor({ target, onArrival, endpoint = '/api/arrivals', interval = 10_000, staleAfter = 30_000 }) {
     this.target = target;
@@ -68,7 +69,7 @@ export class LiveFeed {
       this.lastSuccess = Date.now();
       this.error = null;
       this.note = Number.isFinite(body.arrivesIn) ? null : (body.note ?? 'no train reported');
-      if (this.note === null) this.onArrival(Date.now() - (body.age ?? 0) + body.arrivesIn * 1000);
+      if (this.note === null) this.onArrival(Date.now() - (body.age ?? 0) + body.arrivesIn * 1000, Array.isArray(body.cars) ? body.cars : []);
     } catch (error) {
       if (this.stopped) return;
       this.error = error.name === 'TimeoutError' ? 'no answer from the proxy' : error.message;

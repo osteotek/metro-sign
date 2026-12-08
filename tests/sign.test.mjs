@@ -8,13 +8,15 @@ import { small } from '../src/fonts/small.js';
 import { bold } from '../src/fonts/bold.js';
 import { name, badge } from '../src/fonts/name.js';
 import { digits, DIGIT_WIDTH, DIGIT_HEIGHT } from '../src/fonts/digits.js';
-import { BADGE_SIZE, drawBadge, drawScreen, fitName, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
+import { BADGE_SIZE, COLOR, drawBadge, drawScreen, fitName, loadColor, palette, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
 import { badgeCells } from '../src/favicon.js';
 import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
 import { ledColor, matches } from '../src/picker.js';
 import { HOUSING, ledPitch } from '../src/layout.js';
-import { SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/view.js';
+import { fixedState, SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/view.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import * as saver from '../saver/entry.js';
 import { formatChanges, latestVersion, nextVersion } from '../tools/next-release.mjs';
 
 const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
@@ -174,8 +176,11 @@ test('while a train stands at the platform the simulation reports how far into t
   const sim = new TrainSim({ headway: 180, dwell: 8, jitter: 0, random: () => 0.5 });
   const t0 = 1_700_000_000_000;
   const first = sim.remaining(t0);
-  assert.deepEqual(sim.state(t0 + 1000), { remaining: first - 1 });
-  assert.deepEqual(sim.state(t0 + first * 1000 + 2500), { remaining: null, sinceArrival: 2500, untilDeparture: 5500 });
+  const counting = sim.state(t0 + 1000);
+  assert.equal(counting.remaining, first - 1);
+  const standing = sim.state(t0 + first * 1000 + 2500);
+  assert.deepEqual([standing.remaining, standing.sinceArrival, standing.untilDeparture], [null, 2500, 5500]);
+  assert.deepEqual(standing.cars, counting.cars, 'the same train, so the same cars');
 });
 
 test('languages alternate every period on second boundaries', () => {
@@ -269,7 +274,7 @@ test('the view for an instant follows language, clock and the train state', () =
   const config = { names: { ru: 'ЦСКА', en: 'CSKA' }, line: '11', languages: ['ru', 'en'], period: 6, timeZone: 'Europe/Moscow', arrival: 'message' };
   const t = Date.parse('2026-12-03T19:11:24Z'); // 22:11:24 in Moscow, in a Russian slot
   const counting = viewAt(t, config, { remaining: 94 });
-  assert.deepEqual(counting.view, { lang: 'ru', name: 'ЦСКА', line: '11', date: '03.12.2026', time: '22:11', remaining: 94, arrival: 'message', trainOffset: 0 });
+  assert.deepEqual(counting.view, { lang: 'ru', name: 'ЦСКА', line: '11', date: '03.12.2026', time: '22:11', remaining: 94, arrival: 'message', trainOffset: 0, cars: null });
   assert.equal(counting.sliding, false);
   assert.equal(viewAt(t + 6000, config, { remaining: 88 }).view.name, 'CSKA');
 
@@ -341,4 +346,123 @@ test('release notes list the commits since the previous release', () => {
     ].join('\n'),
   );
   assert.equal(formatChanges(commits.slice(0, 1), null, 'v1.0', ''), '## Changes\n\n- Second change (`aaaaaaa`)\n');
+});
+
+test('the car-load row shows one coloured segment per car under the countdown', () => {
+  const cars = ['low', 'low', 'medium', 'mediumHigh', 'High', 'medium', 'low', 'low'];
+  const fb = render({ remaining: 94, cars });
+  const plain = render({ remaining: 94 });
+  // Rows 91–94 of the panel, and nothing else, differ from the screen without the row.
+  const changedRows = new Set();
+  fb.data.forEach((v, i) => v !== plain.data[i] && changedRows.add(Math.floor(i / PANEL.width)));
+  assert.deepEqual([...changedRows].sort((a, b) => a - b), [91, 92, 93, 94]);
+  // Along one row: eight runs, coloured by load in order, inside the margins.
+  const runs = [];
+  for (let x = 0; x < PANEL.width; x++) {
+    const v = fb.get(x, 94);
+    if (v && (runs.length === 0 || fb.get(x - 1, 94) === 0)) runs.push(v);
+  }
+  assert.deepEqual(runs, [COLOR.low, COLOR.low, COLOR.medium, COLOR.mediumHigh, COLOR.high, COLOR.medium, COLOR.low, COLOR.low]);
+  const cols = litCols(fb);
+  assert.ok(cols[0] >= 7 && cols.at(-1) <= 248);
+  assert.ok(litRows(fb).at(-1) <= 94, 'the row fits above the panel edge');
+  // The leading car has a slanted nose: its top row starts further right than its bottom row.
+  const first = (y) => [...Array(PANEL.width).keys()].find((x) => fb.get(x, y) !== 0);
+  assert.ok(first(91) > first(94));
+  // Shorter trains span the same width with longer cars; no row while a train is at the platform.
+  const six = render({ remaining: 5, cars: cars.slice(0, 6) });
+  assert.ok(litCols(six).at(-1) <= 248 && litCols(six).at(-1) > 230);
+  assert.deepEqual(render({ remaining: null, cars }).data, render({ remaining: null }).data);
+});
+
+test('load levels map to their own colours, whatever the feed\'s capitalisation', () => {
+  assert.deepEqual(['low', 'medium', 'mediumHigh', 'High', 'high', 'HIGH'].map(loadColor), [3, 4, 5, 6, 6, 6]);
+  assert.equal(loadColor('unheard-of'), COLOR.low);
+  const colors = palette('#F2F6FF', '#2FB5D2');
+  assert.equal(colors.length, 7);
+  assert.equal(colors[0], null);
+  assert.deepEqual(colors.slice(1, 3), ['#F2F6FF', '#2FB5D2']);
+  assert.ok(colors.slice(3).every((c) => /^#[0-9A-F]{6}$/.test(c)) && new Set(colors.slice(3)).size === 4);
+});
+
+test('each simulated train has eight cars, and a new train gets new ones', () => {
+  const levels = ['low', 'medium', 'mediumHigh', 'high'];
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const sim = new TrainSim({ headway: 60, dwell: 8, jitter: 0, random });
+  const t0 = 1_700_000_000_000;
+  const a = sim.state(t0);
+  assert.equal(a.cars.length, 8);
+  assert.ok(a.cars.every((c) => levels.includes(c)));
+  assert.deepEqual(sim.state(t0 + 1000).cars, a.cars, 'unchanged while the same train approaches');
+  const seen = new Set([a.cars.join()]);
+  for (let i = 1; i <= 20; i++) seen.add(sim.state(t0 + i * 70_000).cars.join());
+  assert.ok(seen.size > 3, 'trains differ');
+  // A live report can bring the real loads with it.
+  const later = t0 + 21 * 70_000;
+  sim.state(later);
+  assert.equal(sim.correct(later / 1000 + 30, later, ['High', 'low']), true);
+  assert.deepEqual(sim.state(later).cars, ['High', 'low']);
+});
+
+test('changing the headway shortens a countdown that is now too long', () => {
+  const sim = new TrainSim({ headway: 480, dwell: 8, jitter: 0, random: () => 0.999 });
+  const t0 = 1_700_000_000_000;
+  assert.ok(sim.remaining(t0) > 400);
+  sim.setHeadway(120, t0);
+  assert.equal(sim.remaining(t0), 120);
+  sim.setHeadway(300, t0);
+  assert.equal(sim.remaining(t0), 120, 'a longer headway applies from the next train');
+});
+
+test('the view shows cars only when the setting is on and a train is coming', () => {
+  const config = { names: { ru: 'ЦСКА', en: 'CSKA' }, line: '11', languages: ['ru'], period: 6, timeZone: 'Europe/Moscow', arrival: 'message' };
+  const t = Date.parse('2026-12-03T19:11:24Z');
+  const state = fixedState('01:34');
+  assert.equal(state.remaining, 94);
+  assert.equal(state.cars.length, 8);
+  assert.deepEqual(fixedState('none'), { remaining: null });
+  assert.deepEqual(viewAt(t, { ...config, cars: true }, state).view.cars, state.cars);
+  assert.equal(viewAt(t, { ...config, cars: false }, state).view.cars, null);
+  assert.equal(viewAt(t, { ...config, cars: true }, { remaining: null, sinceArrival: 100, untilDeparture: 7900, cars: state.cars }).view.cars, null);
+});
+
+test('the savers\' entry point applies their settings', () => {
+  const lit = (frame, value) => frame.data.reduce((n, v) => n + (v === value), 0);
+  const t = Date.parse('2026-12-03T19:11:24Z'); // a Russian slot with both languages
+  const chosen = saver.configure({ line: '1', station: 'Сокольники', fixed: '01:34' });
+  assert.deepEqual([chosen.line, chosen.station, chosen.color], ['1', 'Сокольники', '#D92B2C']);
+  assert.deepEqual(chosen.palette.slice(0, 3), ['', saver.textColor, '#D92B2C']);
+  assert.equal(chosen.palette.length, 7);
+  const withCars = saver.frame(t).data.slice();
+  assert.ok(lit({ data: withCars }, COLOR.high) > 0, 'the car row is on by default');
+
+  saver.configure({ line: '1', station: 'Сокольники', fixed: '01:34', cars: false });
+  assert.equal(lit(saver.frame(t), COLOR.high), 0);
+
+  saver.configure({ fixed: '01:34', languages: 'en' });
+  const english = saver.frame(t).data.slice();
+  saver.configure({ fixed: '01:34', languages: 'ru' });
+  assert.notDeepEqual(saver.frame(t).data, english);
+  saver.configure({ fixed: '01:34', languages: 'nonsense' });
+  assert.equal(saver.frame(t).data.length, saver.width * saver.height, 'unknown languages fall back');
+
+  saver.configure({ fixed: 'none', arrival: 'blank' });
+  const blank = saver.frame(t).data.slice();
+  saver.configure({ fixed: 'none' });
+  assert.ok(lit(saver.frame(t), COLOR.line) > lit({ data: blank }, COLOR.line), 'the arrival message adds its train strip');
+  assert.equal(saver.configure({ line: 'nope' }).station, 'Народное Ополчение');
+  saver.configure();
+});
+
+test('the offline copy lists every file the page loads', () => {
+  const root = new URL('../', import.meta.url);
+  const sw = readFileSync(new URL('sw.js', root), 'utf8');
+  const listed = new Set([...sw.matchAll(/^\s+'([^']+)',$/gm)].map((m) => m[1]));
+  const walk = (dir) => readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : [`${dir}${e.name}`]));
+  const expected = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', ...walk('src/'), ...walk('icons/')].filter((f) => !f.endsWith('.DS_Store'));
+  assert.deepEqual([...listed].sort(), expected.sort());
+  // And the page itself asks for nothing else: every local file index.html names is on the list.
+  const html = readFileSync(new URL('index.html', root), 'utf8');
+  for (const [, ref] of html.matchAll(/(?:href|src)="([^"#:]+)"/g)) assert.ok(listed.has(ref), `index.html uses ${ref}`);
 });

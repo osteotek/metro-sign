@@ -2,9 +2,9 @@ import { Framebuffer } from './framebuffer.js';
 import { LedRenderer } from './led-renderer.js';
 import { ledPitch } from './layout.js';
 import { badgeIconURL } from './favicon.js';
-import { describe, drawScreen, PANEL, STRINGS } from './screens.js';
+import { describe, drawScreen, palette, PANEL, STRINGS } from './screens.js';
 import { TrainSim } from './sim.js';
-import { viewAt } from './view.js';
+import { fixedState, viewAt } from './view.js';
 
 const TINTS = {
   white: '#f2f6ff',
@@ -12,26 +12,33 @@ const TINTS = {
 };
 
 const STORAGE_KEY = 'metro-sign.station';
+const SETTINGS_KEY = 'metro-sign.settings';
+
+function stored(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null; // storage blocked or corrupted: start from the defaults
+  }
+}
 
 /** The station chosen last time, for launches without it in the address (a home-screen icon). */
 function storedStation() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-    return saved && typeof saved.name === 'string' && typeof saved.line === 'string' ? saved : null;
-  } catch {
-    return null; // storage blocked or corrupted: start from the default
-  }
+  const saved = stored(STORAGE_KEY);
+  return saved && typeof saved.name === 'string' && typeof saved.line === 'string' ? saved : null;
 }
 
 function readConfig() {
   const q = new URLSearchParams(location.search);
   // A station in the address wins; otherwise the remembered one; otherwise Народное Ополчение.
   const saved = q.has('name') ? null : storedStation();
+  // Settings made in the chooser: the address wins, then what was saved, then the defaults.
+  const settings = stored(SETTINGS_KEY) ?? {};
   const num = (key, fallback) => {
     const v = Number(q.get(key));
     return q.has(key) && Number.isFinite(v) ? v : fallback;
   };
-  const languages = (q.get('lang') ?? 'ru,en').split(',').map((s) => s.trim()).filter((s) => s in STRINGS);
+  const languages = (q.get('lang') ?? settings.lang ?? 'ru,en').split(',').map((s) => s.trim()).filter((s) => s in STRINGS);
   const color = (q.get('color') ?? saved?.color ?? '2FB5D2').replace(/^#/, '');
   return {
     names: {
@@ -40,14 +47,16 @@ function readConfig() {
     },
     line: q.get('line') ?? saved?.line ?? '11',
     lineColor: /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : '#2FB5D2',
-    headway: num('headway', 180),
+    headway: num('headway', Number(settings.headway) > 0 ? Number(settings.headway) : 180),
     dwell: num('dwell', 8),
     languages: languages.length ? languages : ['ru', 'en'],
     period: Math.max(1, num('period', 6)),
     timeZone: q.get('tz') ?? 'Europe/Moscow',
     tint: TINTS[q.get('tint')] ?? TINTS.white,
     seams: q.get('seams') === '1',
-    arrival: q.get('arrival') === 'blank' ? 'blank' : 'message',
+    arrival: (q.get('arrival') ?? settings.arrival) === 'blank' ? 'blank' : 'message',
+    // The car-load row under the countdown, as on the sign's newer firmware.
+    cars: q.has('cars') ? q.get('cars') !== '0' : settings.cars !== false,
     // Live arrivals through server.mjs; `platform` names the station the sign hangs at.
     live: q.get('live') === '1',
     awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
@@ -60,12 +69,6 @@ function readConfig() {
   };
 }
 
-function fixedState(fixed) {
-  if (fixed === 'none') return { remaining: null };
-  const [m, s] = fixed.split(':').map(Number);
-  return { remaining: (m || 0) * 60 + (s || 0) };
-}
-
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const config = readConfig();
@@ -76,7 +79,7 @@ const fb = new Framebuffer(PANEL.width, PANEL.height);
 const renderer = new LedRenderer(document.getElementById('leds'), document.getElementById('bloom'), {
   cols: PANEL.width,
   rows: PANEL.height,
-  palette: [null, config.tint, config.lineColor],
+  palette: palette(config.tint, config.lineColor),
   seams: config.seams,
 });
 const sim = new TrainSim({ headway: config.headway, dwell: config.dwell });
@@ -101,7 +104,7 @@ async function startFeed() {
     feedProblem = 'this station is not in the list for its line';
     return;
   }
-  feed = new LiveFeed({ target: feedTarget, onArrival: (ms) => sim.correct(ms / 1000, Date.now()) && tick() });
+  feed = new LiveFeed({ target: feedTarget, onArrival: (ms, cars) => sim.correct(ms / 1000, Date.now(), cars) && tick() });
   feed.start();
 }
 
@@ -243,7 +246,7 @@ function applyStation({ name, nameEn, line, color }) {
   config.lineColor = color;
   config.platform = null; // it named a neighbour of the previous station
   updateTitle();
-  renderer.setPalette([null, config.tint, config.lineColor]);
+  renderer.setPalette(palette(config.tint, config.lineColor));
   render();
   startFeed();
   // Keep the choice in the address so a reload or a bookmark comes back to it.
@@ -261,6 +264,51 @@ function applyStation({ name, nameEn, line, color }) {
   }
 }
 
+// Settings in the chooser: applied at once, and kept in the address and the browser like the station.
+const settingControls = {
+  headway: document.getElementById('set-headway'),
+  lang: document.getElementById('set-lang'),
+  arrival: document.getElementById('set-arrival'),
+  cars: document.getElementById('set-cars'),
+};
+
+function showSettings() {
+  const { headway, lang, arrival, cars } = settingControls;
+  if (![...headway.options].some((o) => Number(o.value) === config.headway)) {
+    headway.add(new Option(`${config.headway} с`, String(config.headway))); // a value set in the address
+  }
+  headway.value = String(config.headway);
+  lang.value = config.languages.join(',');
+  if (lang.selectedIndex < 0) lang.value = 'ru,en';
+  arrival.checked = config.arrival === 'message';
+  cars.checked = config.cars;
+}
+
+function applySettings() {
+  const { headway, lang, arrival, cars } = settingControls;
+  config.headway = Number(headway.value) || 180;
+  config.languages = lang.value.split(',');
+  config.arrival = arrival.checked ? 'message' : 'blank';
+  config.cars = cars.checked;
+  sim.setHeadway(config.headway, Date.now());
+  updateTitle(); // the title follows the first language
+  tick();
+  const saved = { headway: config.headway, lang: lang.value, arrival: config.arrival, cars: config.cars };
+  const url = new URL(location.href);
+  url.searchParams.set('headway', String(saved.headway));
+  url.searchParams.set('lang', saved.lang);
+  url.searchParams.set('arrival', saved.arrival);
+  url.searchParams.set('cars', saved.cars ? '1' : '0');
+  history.replaceState(null, '', url);
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
+  } catch {
+    // storage unavailable: the address still carries the settings
+  }
+}
+
+for (const control of Object.values(settingControls)) control.addEventListener('change', applySettings);
+
 document.getElementById('station-button').addEventListener('click', async (event) => {
   event.stopPropagation(); // not a click on the sign: leave full screen as it is
   if (!picker) {
@@ -268,8 +316,12 @@ document.getElementById('station-button').addEventListener('click', async (event
     picker = createPicker(pickerDialog, applyStation);
   }
   feedStatus.textContent = feedStatusText();
+  showSettings();
   picker.open({ name: config.names.ru, line: config.line });
 });
+
+// Offline support: sw.js keeps a copy of the page's files (browsers only allow it on https and localhost).
+navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 updateTitle();
 layout();

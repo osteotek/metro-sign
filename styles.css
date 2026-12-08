@@ -363,6 +363,63 @@ body {
   font-size: 12px;
 }
 
+/* Settings: folded away above the station list. */
+.picker__settings {
+  border-bottom: 1px solid #26282c;
+  font-size: 13px;
+}
+
+.picker__settings summary {
+  padding: 8px 14px;
+  color: #b5b9c0;
+  cursor: pointer;
+}
+
+.picker__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px 18px;
+  padding: 4px 14px 14px;
+}
+
+.picker__options label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #b5b9c0;
+}
+
+.picker__options select {
+  padding: 8px 10px;
+  border: 1px solid #34363b;
+  border-radius: 8px;
+  background: #0d0e0f;
+  color: #e6e8eb;
+  font: inherit;
+  font-size: 16px;
+}
+
+.picker__options .picker__check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: #e6e8eb;
+}
+
+.picker__check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #6fb7ff;
+}
+
+.picker__options select:focus-visible,
+.picker__check input:focus-visible,
+.picker__settings summary:focus-visible {
+  outline: 2px solid #6fb7ff;
+  outline-offset: 1px;
+}
+
 /* On a phone the chooser is a full-screen sheet. */
 @media (max-width: 640px), (max-height: 520px) {
   .picker__panel {

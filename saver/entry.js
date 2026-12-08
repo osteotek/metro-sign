@@ -3,9 +3,9 @@
 // (JavaScriptCore on macOS, Jint on Windows), so no browser APIs.
 
 import { Framebuffer } from '../src/framebuffer.js';
-import { drawScreen, PANEL } from '../src/screens.js';
+import { drawScreen, palette as paletteFor, PANEL, STRINGS } from '../src/screens.js';
 import { TrainSim } from '../src/sim.js';
-import { viewAt } from '../src/view.js';
+import { fixedState, viewAt } from '../src/view.js';
 import { LINES } from '../src/stations.js';
 import { ledColor } from '../src/picker.js';
 
@@ -28,9 +28,16 @@ export function lines() {
 
 /**
  * Chooses what the sign shows. Unknown lines or stations fall back to the default.
- * options: { line, station, headway, dwell, fixed } where fixed freezes the countdown for
- * testing: 'MM:SS', or 'none' for the arrival screen.
- * Returns { line, station, color }: what was actually chosen.
+ * options: {
+ *   line, station,
+ *   headway: seconds between trains (default 180), dwell: seconds at the platform (8),
+ *   languages: 'ru,en' (default) | 'ru' | 'en',
+ *   arrival: 'message' (default) | 'blank', as on the real sign,
+ *   cars: false to hide the car-load row,
+ *   fixed: freezes the countdown for testing: 'MM:SS', or 'none' for the arrival screen
+ * }
+ * Returns { line, station, color, palette }: what was chosen, and the colour of every palette
+ * index in the frames ('' for index 0, off).
  */
 export function configure(options = {}) {
   let line = LINES.find((l) => l.id === options.line);
@@ -43,27 +50,30 @@ export function configure(options = {}) {
     names: { ru: station[0], en: station[1] },
     line: line.id,
     lineColor: ledColor(line),
-    languages: ['ru', 'en'],
+    languages: languagesFrom(options.languages),
     period: 6,
     timeZone: 'Europe/Moscow',
-    arrival: 'message',
+    arrival: options.arrival === 'blank' ? 'blank' : 'message',
+    cars: options.cars !== false && options.cars !== 'false' && options.cars !== 0,
   };
   sim = new TrainSim({ headway: Number(options.headway) || 180, dwell: Number(options.dwell) || 8 });
-  fixed = null;
-  if (options.fixed === 'none') fixed = { remaining: null };
-  else if (typeof options.fixed === 'string' && options.fixed.includes(':')) {
-    const [m, s] = options.fixed.split(':').map(Number);
-    fixed = { remaining: (m || 0) * 60 + (s || 0) };
-  }
-  return { line: config.line, station: config.names.ru, color: config.lineColor };
+  const frozen = typeof options.fixed === 'string' && (options.fixed === 'none' || options.fixed.includes(':'));
+  fixed = frozen ? fixedState(options.fixed) : null;
+  const colors = paletteFor(textColor, config.lineColor).map((c) => c ?? '');
+  return { line: config.line, station: config.names.ru, color: config.lineColor, palette: colors };
+}
+
+function languagesFrom(value) {
+  const list = String(value ?? '').split(',').map((s) => s.trim()).filter((s) => s in STRINGS);
+  return list.length ? list : ['ru', 'en'];
 }
 
 /**
  * The LED matrix at time nowMs (epoch milliseconds).
  * date and time ('dd.MM.yyyy', 'HH:mm') are optional: a host whose engine has no time zone
  * support passes the Moscow date and time itself.
- * Returns { data, sliding }: data is a Uint8Array of width × height palette indices
- * (0 off, 1 text, 2 line colour); sliding says the train strip is moving, so ask again soon.
+ * Returns { data, sliding }: data is a Uint8Array of width × height palette indices (0 off;
+ * the rest as in configure()'s palette); sliding says the train strip is moving, so ask again soon.
  */
 export function frame(nowMs, date, time) {
   if (!config) configure();

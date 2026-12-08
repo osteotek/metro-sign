@@ -17,6 +17,26 @@ export class TrainSim {
     this.random = random;
     this.arrival = null; // epoch second at which the next (or current) train arrives
     this.previous = null; // epoch second at which the train before that arrived
+    this.cars = this.makeCars(); // how full each car of that train is
+  }
+
+  /** Changes the time between trains; a countdown longer than the new headway is cut to it. */
+  setHeadway(headway, nowMs) {
+    this.headway = Math.max(this.dwell + 5, headway);
+    const now = Math.floor(nowMs / 1000);
+    if (this.arrival !== null && this.arrival - now > this.headway) this.arrival = now + this.headway;
+  }
+
+  /** A plausible train: eight cars around one level of crowding, the end cars a little emptier. */
+  makeCars() {
+    const levels = ['low', 'medium', 'mediumHigh', 'high'];
+    const roll = this.random();
+    const base = roll < 0.45 ? 0 : roll < 0.8 ? 1 : roll < 0.95 ? 2 : 3;
+    return Array.from({ length: 8 }, (_, i) => {
+      const wobble = this.random() < 0.3 ? (this.random() < 0.5 ? -1 : 1) : 0;
+      const ends = i === 0 || i === 7 ? -1 : 0;
+      return levels[Math.min(3, Math.max(0, base + wobble + ends))];
+    });
   }
 
   nextHeadway() {
@@ -29,12 +49,13 @@ export class TrainSim {
    * short, and for a minute after one left if the feed still says "arriving now": that is the
    * same train standing at the platform, not a new one.
    */
-  correct(arrivalSec, nowMs) {
+  correct(arrivalSec, nowMs, cars) {
     const now = Math.floor(nowMs / 1000);
     this.state(nowMs);
     if (now >= this.arrival) return false; // state() has already moved on from any finished stop
     if (arrivalSec <= now + 1 && this.previous !== null && now - this.previous < 60) return false;
     this.arrival = Math.max(Math.round(arrivalSec), now);
+    if (cars?.length) this.cars = cars; // the feed also says how full that train's cars are
     return true;
   }
 
@@ -44,8 +65,9 @@ export class TrainSim {
   }
 
   /**
-   * { remaining } while counting down. While a train is at the platform remaining is null and
-   * sinceArrival / untilDeparture give the milliseconds into and left of its stop.
+   * { remaining, cars } while counting down. While a train is at the platform remaining is null
+   * and sinceArrival / untilDeparture give the milliseconds into and left of its stop.
+   * cars is how full each car of the train is: 'low' | 'medium' | 'mediumHigh' | 'high'.
    */
   state(nowMs) {
     const now = Math.floor(nowMs / 1000);
@@ -53,11 +75,12 @@ export class TrainSim {
     while (now >= this.arrival + this.dwell) {
       this.previous = this.arrival;
       this.arrival += this.nextHeadway();
+      this.cars = this.makeCars(); // a new train
     }
     const left = this.arrival - now;
-    if (left > 0) return { remaining: left };
+    if (left > 0) return { remaining: left, cars: this.cars };
     const sinceArrival = nowMs - this.arrival * 1000;
-    return { remaining: null, sinceArrival, untilDeparture: this.dwell * 1000 - sinceArrival };
+    return { remaining: null, sinceArrival, untilDeparture: this.dwell * 1000 - sinceArrival, cars: this.cars };
   }
 }
 

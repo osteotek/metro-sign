@@ -9,7 +9,17 @@ import { name as nameFont, nameLarge, badge } from './fonts/name.js';
 import { digits, DIGIT_HEIGHT } from './fonts/digits.js';
 
 export const PANEL = { width: 256, height: 96 };
-export const COLOR = { off: 0, text: 1, line: 2 };
+// Palette indices in the framebuffer. 3–6 are the car-load colours.
+export const COLOR = { off: 0, text: 1, line: 2, low: 3, medium: 4, mediumHigh: 5, high: 6 };
+
+/** How full a car is, as the metro's feed words it, to a palette index. */
+const LOAD_INDEX = { low: COLOR.low, medium: COLOR.medium, mediumhigh: COLOR.mediumHigh, high: COLOR.high };
+export const loadColor = (level) => LOAD_INDEX[String(level).toLowerCase()] ?? COLOR.low;
+
+/** The CSS colour of every palette index, given the text and line colours (index 0 is off). */
+export function palette(text, line) {
+  return [null, text, line, '#22D07A', '#FFD21E', '#FF8A1E', '#FF4136'];
+}
 export const BADGE_SIZE = 21; // the line badge is a disc this many LEDs across
 
 const X = 7; // content origin on the panel
@@ -28,7 +38,9 @@ const LAYOUT = {
   unitBaseline: 83, // last lit row of the unit words, one above the digits' last row
   // Arrival screen (not on the real sign, which just blanks the lower half).
   arrived: { x: 0, y: 36 },
-  train: { y: 78, height: 7, cars: 8, carWidth: 27, gap: 3 },
+  train: { y: 78, height: 7, cars: 8, gap: 3 },
+  // Car-load row under the digits, as on the sign's newer firmware.
+  cars: { y: 86, height: 4, gap: 3 },
 };
 
 export const STRINGS = {
@@ -88,11 +100,13 @@ export function drawBadge(fb, x, y, line) {
 
 /**
  * A train seen from the side as a strip of cars with a slanted nose, the shape the sign's
- * newer firmware uses for its car-load row. offset shifts it right (positive) or left of rest.
+ * newer firmware uses for its car-load row. `where` is its row and height, `colors` one
+ * palette index per car, `offset` shifts it right (positive) or left of rest.
  */
-function drawTrain(fb, offset, color) {
-  const { y, height, cars, carWidth, gap } = LAYOUT.train;
-  for (let car = 0; car < cars; car++) {
+function drawTrain(fb, { y, height, gap }, colors, offset = 0) {
+  // Eight cars are 27 LEDs each; fewer cars are longer, so the train spans the same width.
+  const carWidth = Math.floor((8 * 27 + 8 * gap) / colors.length) - gap;
+  colors.forEach((color, car) => {
     for (let j = 0; j < height; j++) {
       const nose = car === 0 ? height - 1 - j : 0;
       for (let i = nose; i < carWidth; i++) {
@@ -100,7 +114,7 @@ function drawTrain(fb, offset, color) {
         if (x >= 0 && x < CONTENT_WIDTH) fb.set(X + x, Y + y + j, color);
       }
     }
-  }
+  });
 }
 
 /**
@@ -111,7 +125,9 @@ function drawTrain(fb, offset, color) {
  *   date: 'dd.MM.yyyy', time: 'HH:mm',
  *   remaining: whole seconds until the train arrives, or null while it is at the platform,
  *   arrival: what to show at the platform: 'message' (default) or 'blank' as on the real sign,
- *   trainOffset: columns the train strip is away from its resting place (default 0)
+ *   trainOffset: columns the train strip is away from its resting place (default 0),
+ *   cars: how full each car of the coming train is ('low' | 'medium' | 'mediumHigh' | 'high'),
+ *         drawn as a coloured row under the countdown; omit for no row
  * }
  */
 export function drawScreen(fb, view) {
@@ -129,7 +145,7 @@ export function drawScreen(fb, view) {
 
   if (view.remaining == null && view.arrival !== 'blank') {
     fb.drawText(nameLarge, s.arrived, X + L.arrived.x, Y + L.arrived.y, COLOR.text);
-    drawTrain(fb, view.trainOffset ?? 0, COLOR.line);
+    drawTrain(fb, L.train, new Array(L.train.cars).fill(COLOR.line), view.trainOffset ?? 0);
     return;
   }
 
@@ -143,6 +159,7 @@ export function drawScreen(fb, view) {
   fb.drawText(nameFont, s.min, X + L.minutes.unit, unitY, COLOR.text);
   fb.drawText(digits, pad2(total % 60), X + L.seconds.x, Y + L.digits.y, COLOR.text);
   fb.drawText(nameFont, s.sec, X + L.seconds.unit, unitY, COLOR.text);
+  if (view.cars?.length) drawTrain(fb, L.cars, view.cars.map(loadColor));
 }
 
 export const CONTENT_BOTTOM = Y + LAYOUT.digits.y + DIGIT_HEIGHT;
