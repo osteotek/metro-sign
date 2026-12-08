@@ -15,6 +15,7 @@ import { LINES } from '../src/stations.js';
 import { ledColor, matches } from '../src/picker.js';
 import { HOUSING, ledPitch } from '../src/layout.js';
 import { SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/view.js';
+import { formatChanges, latestVersion, nextVersion } from '../tools/next-release.mjs';
 
 const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
 const EN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -311,4 +312,33 @@ test('the favicon badge is the badge on the sign', () => {
   // Disc cells are exactly the lit LEDs, number cells the dark ones inside the disc.
   cells.forEach((row, y) => row.forEach((cell, x) => assert.equal(cell === 1, alone.get(x, y) === 2)));
   assert.notDeepEqual(badgeCells('8А'), cells, 'another line has another number');
+});
+
+test('release versions count up from the highest vMAJOR.MINOR tag', () => {
+  assert.equal(nextVersion(latestVersion([])), '1.0');
+  assert.equal(nextVersion(latestVersion(['v1.0'])), '1.1');
+  assert.equal(nextVersion(latestVersion(['v1.0', 'v1.9', 'v1.10'])), '1.11', 'compared as numbers, not text');
+  assert.equal(nextVersion(latestVersion(['v1.7', 'v2.0'])), '2.1', 'a hand-made v2.0 tag starts the 2.x series');
+  assert.equal(nextVersion(latestVersion(['nightly', 'v1.2.3', '1.5', 'v1.3', ''])), '1.4', 'other tags are ignored');
+  assert.equal(latestVersion(['v1.3', 'v1.12']).tag, 'v1.12');
+});
+
+test('release notes list the commits since the previous release', () => {
+  const commits = [
+    { sha: 'a'.repeat(40), subject: 'Second change' },
+    { sha: 'b'.repeat(40), subject: 'First change' },
+  ];
+  assert.equal(
+    formatChanges(commits, 'v1.0', 'v1.1', 'someone/sign'),
+    [
+      '## Changes since v1.0',
+      '',
+      '- Second change ([`aaaaaaa`](https://github.com/someone/sign/commit/' + 'a'.repeat(40) + '))',
+      '- First change ([`bbbbbbb`](https://github.com/someone/sign/commit/' + 'b'.repeat(40) + '))',
+      '',
+      'Full comparison: https://github.com/someone/sign/compare/v1.0...v1.1',
+      '',
+    ].join('\n'),
+  );
+  assert.equal(formatChanges(commits.slice(0, 1), null, 'v1.0', ''), '## Changes\n\n- Second change (`aaaaaaa`)\n');
 });

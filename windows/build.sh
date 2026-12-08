@@ -3,6 +3,8 @@
 # .NET SDK, not Windows itself.
 #
 #   windows/build.sh   → windows/build/MetroSign.scr  (one self-contained file, 64-bit Windows)
+#
+# Set VERSION (e.g. VERSION=1.4) to stamp the program with a version; releases do.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +22,7 @@ dotnet "$here/MetroSign.Render/bin/Release/net11.0/MetroSign.Render.dll" "$check
 rm -f "$check"
 
 rm -rf "$out"
-dotnet publish "$here/MetroSign.Scr" -c Release -o "$out/publish" -v quiet --nologo
+dotnet publish "$here/MetroSign.Scr" -c Release -o "$out/publish" -v quiet --nologo ${VERSION:+-p:Version="$VERSION"}
 mv "$out/publish/MetroSign.exe" "$out/MetroSign.scr"   # a screen saver is an .exe by another name
 rm -rf "$out/publish"
 echo "built $out/MetroSign.scr"

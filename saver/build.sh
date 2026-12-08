@@ -4,6 +4,8 @@
 #   saver/build.sh             → saver/build/MetroSign.saver
 #   saver/build.sh --install   → also copies it to ~/Library/Screen Savers
 #
+# Set VERSION (e.g. VERSION=1.4) to stamp the bundle with a version; releases do.
+#
 # The result is signed ad hoc: fine on the Mac that built it. On another Mac, build it there,
 # or copy the bundle and allow it once in System Settings → Privacy & Security.
 set -eu
@@ -34,6 +36,9 @@ lipo -create "$out/MetroSign-arm64" "$out/MetroSign-x86_64" -output "$bundle/Con
 rm -f "$out"/MetroSignView-*.o "$out"/MetroSign-arm64 "$out"/MetroSign-x86_64
 
 cp "$here/Info.plist" "$bundle/Contents/Info.plist"
+if [ -n "${VERSION:-}" ]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $VERSION" "$bundle/Contents/Info.plist"
+fi
 codesign --force --sign - "$bundle" >/dev/null
 echo "built $bundle"
 

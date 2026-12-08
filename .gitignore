@@ -1,5 +1,6 @@
 .DS_Store
 saver/build/
+dist/
 windows/build/
 windows/*/bin/
 windows/*/obj/

@@ -1,0 +1,74 @@
+# Builds both screen savers from every change to main and publishes them as a release.
+#
+# The version is worked out from the tags (tools/next-release.mjs): each release is the
+# previous vMAJOR.MINOR with MINOR + 1. To start a new major version, push a vN.0 tag yourself.
+# The release notes list the commits since the previous release.
+# Put [skip ci] in a commit message to push without releasing.
+
+name: Release screen savers
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to create the tag and the release
+
+# One release at a time, in order, so two pushes cannot claim the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest # the Mac saver can only be built on macOS; the Windows one builds anywhere
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all history and tags, for the version and the list of changes
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Run the tests
+        run: node --test tests/
+
+      - name: Work out the version and the changes
+        id: next
+        run: node tools/next-release.mjs --changes changes.md | tee -a "$GITHUB_OUTPUT"
+
+      - name: Build and package both screen savers
+        if: steps.next.outputs.release == 'true'
+        run: tools/package.sh "${{ steps.next.outputs.version }}"
+
+      - name: Check that the Mac saver loads and draws a frame
+        if: steps.next.outputs.release == 'true'
+        run: |
+          swiftc -swift-version 5 -O saver/render-test.swift -o saver/build/render-test
+          saver/build/render-test saver/build/MetroSign.saver "$RUNNER_TEMP/frame.png" 1280 720 1 02:48
+
+      - name: Publish the release
+        if: steps.next.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          {
+            cat changes.md
+            echo
+            cat .github/release-template.md
+            echo
+            echo '## Checksums (SHA-256)'
+            echo
+            echo '```'
+            (cd dist && shasum -a 256 *.zip)
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" dist/MetroSign-macOS.zip dist/MetroSign-Windows.zip \
+            --target "$GITHUB_SHA" --title "Metro Sign screen savers $VERSION" --notes-file notes.md
