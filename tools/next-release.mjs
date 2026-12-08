@@ -53,7 +53,8 @@ function git(...args) {
 /** Everything a saver is built from: paths, relative to the repository root. */
 export function saverInputs(root) {
   const bundled = execFileSync(process.execPath, ['tools/bundle.mjs', 'saver/entry.js', '--list'], { cwd: root, encoding: 'utf8' }).trim().split('\n');
-  return [...bundled, 'saver', 'windows', 'tools/bundle.mjs', 'tools/package.sh'];
+  // The test that drives the Windows saver lives beside it but is not part of it.
+  return [...bundled, 'saver', 'windows', ':(exclude)windows/MetroSign.ShellTest', 'tools/bundle.mjs', 'tools/package.sh'];
 }
 
 function main() {

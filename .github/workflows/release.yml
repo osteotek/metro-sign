@@ -1,8 +1,9 @@
 # Checks every change to main, and publishes new screen savers when they have changed.
 #
-# Always: the tests, a build of both savers, and a comparison of the page's, the Mac saver's and
+# Always: the tests, a build of both savers, a comparison of the page's, the Mac saver's and
 # the Windows saver's drawing of the same frames (tools/compare-renderers.mjs), which fails if
-# they have drifted apart.
+# they have drifted apart, and a run of the packaged Windows saver on Windows in each way
+# Windows starts one (windows/MetroSign.ShellTest).
 #
 # A release follows only if something the savers are built from changed since the last one
 # (tools/next-release.mjs): their sources, the shared modules they bundle, or the build scripts.
@@ -33,9 +34,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: macos-latest # the Mac saver can only be built on macOS; the Windows one builds anywhere
+    outputs:
+      release: ${{ steps.next.outputs.release }}
+      version: ${{ steps.next.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,7 +62,9 @@ jobs:
         run: node tools/next-release.mjs --changes changes.md | tee -a "$GITHUB_OUTPUT"
 
       - name: Build and package both screen savers
-        run: tools/package.sh "${{ steps.next.outputs.version }}"
+        run: |
+          tools/package.sh "${{ steps.next.outputs.version }}"
+          cp changes.md dist/
 
       - name: Check that the page and both savers draw the same sign
         run: |
@@ -72,22 +79,75 @@ jobs:
           path: ${{ runner.temp }}/frames
           if-no-files-found: ignore
 
+      - name: Hand the packaged savers to the next jobs
+        uses: actions/upload-artifact@v7
+        with:
+          name: savers
+          path: dist
+          if-no-files-found: error
+
+  # The Windows saver is built on the Mac above; this runs that very file on Windows.
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - uses: actions/setup-dotnet@v6 # the SDK brings the .NET Desktop Runtime the saver needs
+        with:
+          dotnet-version: 11.0.x
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: savers
+          path: dist
+
+      - name: Run the packaged saver full screen, as a preview and with its settings dialog
+        run: |
+          Expand-Archive dist/MetroSign-Windows.zip -DestinationPath packaged
+          node tools/bundle.mjs saver/entry.js windows/MetroSign.Core/metro-sign.js MetroSign
+          dotnet run --project windows/MetroSign.ShellTest -c Release -- packaged/MetroSign.scr "$env:RUNNER_TEMP/screens"
+
+      - name: Keep the pictures of the screen
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-screens
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+
+  publish:
+    needs: [build, windows]
+    if: needs.build.outputs.release == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: savers
+          path: dist
+
       - name: Publish the release
-        if: steps.next.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.next.outputs.version }}
-          TAG: ${{ steps.next.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           {
-            cat changes.md
+            cat dist/changes.md
             echo
             cat .github/release-template.md
             echo
             echo '## Checksums (SHA-256)'
             echo
             echo '```'
-            (cd dist && shasum -a 256 *.zip)
+            (cd dist && sha256sum *.zip)
             echo '```'
           } > notes.md
           gh release create "$TAG" dist/MetroSign-macOS.zip dist/MetroSign-Windows.zip \

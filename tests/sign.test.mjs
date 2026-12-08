@@ -475,4 +475,5 @@ test('a release is due only for what the savers are built from', () => {
   for (const path of ['src/main.js', 'src/picker.js', 'src/led-renderer.js', 'styles.css', 'index.html', 'sw.js', 'README.md', 'tests']) {
     assert.ok(!inputs.includes(path), `${path} is the page's or the project's alone`);
   }
+  assert.ok(inputs.includes(':(exclude)windows/MetroSign.ShellTest'), 'the Windows test is not part of the saver');
 });

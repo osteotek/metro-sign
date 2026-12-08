@@ -1,0 +1,569 @@
+// Runs the built screen saver on Windows the ways Windows starts it, and checks what happens:
+//
+//   /s    covers the screen, shows the sign the renderer draws, leaves on a key or a mouse movement
+//   (no arguments) and /c    the settings dialog: choices are saved on OK, shown again, kept on Cancel
+//   /p <HWND>    draws the sign inside another program's window and ends when that window goes
+//
+//   dotnet run --project windows/MetroSign.ShellTest -c Release -- PATH\MetroSign.scr [OUTDIR]
+//
+// Pictures of the screen go to OUTDIR. The saver's stored settings are cleared for the run and
+// put back afterwards. Needs a desktop to draw on; the exit code is the number of failed checks.
+
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using MetroSign;
+using Microsoft.Win32;
+
+const string RegistryKey = @"Software\MetroSignSaver";
+const string Moment = "2026-12-03T19:11:42Z"; // the sign's clock during the run
+const string CarsBox = "Show how full the cars are";
+const string ArrivalBox = "Show “Train arrived”";
+
+if (args.Length < 1)
+{
+    Console.Error.WriteLine(@"usage: MetroSign.ShellTest PATH\MetroSign.scr [OUTDIR]");
+    return 2;
+}
+if (!OperatingSystem.IsWindows())
+{
+    Console.Error.WriteLine("this test drives the screen saver's windows, so it only runs on Windows");
+    return 2;
+}
+Console.OutputEncoding = Encoding.UTF8;
+Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); // sizes and positions in real pixels
+var saver = Path.GetFullPath(args[0]);
+var outDir = Directory.CreateDirectory(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "metro-sign-shell")).FullName;
+var logFile = Path.Combine(Path.GetTempPath(), "MetroSign.log");
+var screen = Screen.PrimaryScreen!.Bounds;
+Console.WriteLine($"{saver}: {new FileInfo(saver).Length} bytes; screen {screen.Width} × {screen.Height}; pictures in {outDir}");
+
+var failures = 0;
+var own = Stored(); // this PC's own settings
+try
+{
+    Store([]);
+    File.Delete(logFile);
+
+    Check("full screen with nothing stored: the default sign, leaves on a key", () =>
+    {
+        Expect(Stored().Count == 0, "settings were stored before any were chosen");
+        FullScreen("full-screen-default", "02:48", (window, _) => Native.PostMessage(window, Native.WmKeyDown, 0x20, 0)); // the space bar
+    });
+
+    Check("settings, opened with no arguments: choices are saved on OK", () =>
+    {
+        using var process = Start("");
+        var dialog = Dialog(process);
+        var combos = Combos(dialog);
+        Select(combos[1], Items(combos[1]).FindIndex(line => line.StartsWith("1 ·")), "line 1");
+        Select(combos[2], Items(combos[2]).IndexOf("Сокольники"), "Сокольники");
+        Select(combos[3], Items(combos[3]).IndexOf("5 minutes"), "5 minutes");
+        Select(combos[4], Items(combos[4]).IndexOf("English"), "English");
+        Click(dialog, CarsBox);
+        Click(dialog, ArrivalBox);
+        Thread.Sleep(500);
+        using (var picture = Capture(RectOf(dialog))) picture.Save(Path.Combine(outDir, "settings.png"), ImageFormat.Png);
+        Click(dialog, "OK");
+        ExpectExit(process);
+        ExpectStored("Arrival=blank; Cars=1; Headway=300; Languages=en; Line=1; Station=Сокольники");
+    });
+
+    Check("settings, opened with /c: shows what is stored, and Cancel keeps it", () =>
+    {
+        using var process = Start("/c");
+        var dialog = Dialog(process);
+        var shown = string.Join("; ", Combos(dialog).Skip(1).Select(Selected));
+        Expect(shown.StartsWith("1 ·") && shown.EndsWith("; Сокольники; 5 minutes; English"), $"the dialog shows \"{shown}\"");
+        Click(dialog, CarsBox);
+        Click(dialog, "Cancel");
+        ExpectExit(process);
+        ExpectStored("Arrival=blank; Cars=1; Headway=300; Languages=en; Line=1; Station=Сокольники");
+    });
+
+    Check("full screen with those settings: that station with the car row, leaves on a mouse movement", () =>
+    {
+        using var usual = Reference(new SaverOptions(), "01:34", screen.Size);
+        using var chosen = Reference(SaverOptions.Read(Stored(), 1), "01:34", screen.Size);
+        Expect(Difference(usual, chosen) > 1, "the stored settings make no difference to the picture");
+        FullScreen("full-screen-stored", "01:34", (window, process) =>
+        {
+            Native.GetCursorPos(out var cursor);
+            var corner = RectOf(window).Location;
+            Native.PostMessage(window, Native.WmMouseMove, 0, Point(cursor.X - corner.X + 3, cursor.Y - corner.Y + 3));
+            Thread.Sleep(700);
+            Expect(!process.HasExited, "a mouse wobble of three pixels closed the saver");
+            Native.PostMessage(window, Native.WmMouseMove, 0, Point(cursor.X - corner.X + 60, cursor.Y - corner.Y + 60));
+        });
+    });
+
+    Check("preview: draws inside another window, ignores keys and clicks, ends with that window", () =>
+    {
+        using var host = new Host(new Size(152, 112)); // the size of the box in Windows' own dialog
+        using var process = Start($"/p {host.Handle}", "02:48");
+        try
+        {
+            var child = WaitForWindow(() => Children(host.Handle).FirstOrDefault(c => Owner(c) == process.Id && Native.IsWindowVisible(c)),
+                "a window inside the preview box", process);
+            Native.GetClientRect(host.Handle, out var client);
+            var corner = new Native.Spot();
+            Native.ClientToScreen(host.Handle, ref corner);
+            var box = new Rectangle(corner.X, corner.Y, client.Right, client.Bottom);
+            Expect(RectOf(child) == box, $"the preview is at {RectOf(child)}, the box at {box}");
+            using var reference = Reference(SaverOptions.Read(Stored(), 1), "02:48", box.Size);
+            // Scaled down by Windows on the way to the screen, so not pixel for pixel.
+            ExpectPicture("preview", box, reference, 4, process);
+            Native.PostMessage(child, Native.WmKeyDown, 0x20, 0);
+            Native.PostMessage(child, Native.WmLeftButtonDown, 1, Point(10, 10));
+            Thread.Sleep(700);
+            Expect(!process.HasExited, "a key press or a click closed the preview");
+            host.Close();
+            ExpectExit(process);
+        }
+        finally
+        {
+            Stop(process);
+        }
+    });
+
+    Check("nothing went wrong on the way: no MetroSign.log", () =>
+        Expect(!File.Exists(logFile), File.Exists(logFile) ? "the saver logged:\n" + File.ReadAllText(logFile) : ""));
+}
+finally
+{
+    Store(own);
+}
+Console.WriteLine(failures == 0 ? "all checks passed" : $"{failures} failed");
+return failures;
+
+// ----- The checks' parts -----
+
+void Check(string name, Action check)
+{
+    try
+    {
+        check();
+        Console.WriteLine($"ok    {name}");
+    }
+    catch (Exception error)
+    {
+        failures++;
+        Console.WriteLine($"FAIL  {name}\n      {error.Message.Replace("\n", "\n      ")}");
+        try
+        {
+            using var picture = Capture(screen);
+            picture.Save(Path.Combine(outDir, $"failed-{failures}.png"), ImageFormat.Png);
+        }
+        catch (Exception noPicture)
+        {
+            Console.WriteLine($"      (no picture of the screen: {noPicture.Message})");
+        }
+    }
+}
+
+/// <summary>Starts the saver; with a countdown, the sign is frozen at that countdown and at Moment.</summary>
+Process Start(string arguments, string? countdown = null)
+{
+    var info = new ProcessStartInfo(saver, arguments) { UseShellExecute = false };
+    if (countdown is not null)
+    {
+        info.Environment["METROSIGN_FIXED"] = countdown;
+        info.Environment["METROSIGN_AT"] = Moment;
+    }
+    return Process.Start(info) ?? throw new InvalidOperationException("the saver did not start");
+}
+
+/// <summary>Runs /s, waits for the screen to show the sign for the stored settings, then leaves.</summary>
+void FullScreen(string name, string countdown, Action<IntPtr, Process> leave)
+{
+    using var process = Start("/s", countdown);
+    try
+    {
+        var window = WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => RectOf(w) == screen), "a window covering the screen", process);
+        Expect((Native.GetWindowLongPtr(window, Native.GwlExStyle).ToInt64() & Native.WsExTopmost) != 0, "the window is not above all others");
+        using var reference = Reference(SaverOptions.Read(Stored(), 1), countdown, screen.Size);
+        ExpectPicture(name, screen, reference, 1, process);
+        leave(window, process);
+        ExpectExit(process);
+    }
+    finally
+    {
+        Stop(process);
+    }
+}
+
+/// <summary>Waits until that part of the screen looks like the reference, and keeps the picture.</summary>
+void ExpectPicture(string name, Rectangle area, Bitmap reference, double limit, Process process)
+{
+    var clock = Stopwatch.StartNew();
+    double difference;
+    while (true)
+    {
+        using var seen = Capture(area);
+        difference = Difference(seen, reference);
+        if (difference <= limit || clock.Elapsed.TotalSeconds > 30 || process.HasExited)
+        {
+            seen.Save(Path.Combine(outDir, $"{name}.png"), ImageFormat.Png);
+            break;
+        }
+        Thread.Sleep(250);
+    }
+    Console.WriteLine($"      {name}: differs from the renderer's picture by {difference:F2} per channel (limit {limit}) after {clock.Elapsed.TotalSeconds:F1} s");
+    if (difference <= limit) return;
+    reference.Save(Path.Combine(outDir, $"{name}-expected.png"), ImageFormat.Png);
+    throw new InvalidOperationException(process.HasExited
+        ? $"the saver ended (exit code {process.ExitCode}) before showing the sign"
+        : $"the screen does not show the sign: it differs by {difference:F2} per channel, limit {limit}");
+}
+
+/// <summary>The settings dialog, once it is up with its lists filled.</summary>
+IntPtr Dialog(Process process)
+{
+    var dialog = WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => Text(w) == "Metro Sign" && Children(w).Count >= 10), "the settings dialog", process);
+    Native.SetWindowPos(dialog, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // on top, for the picture; no move, no resize, no activation
+    return dialog;
+}
+
+/// <summary>The dialog's lists, top to bottom: display, line, station, time between trains, languages.</summary>
+List<IntPtr> Combos(IntPtr dialog)
+{
+    var combos = Children(dialog).Where(c => ClassOf(c).Contains("COMBOBOX", StringComparison.OrdinalIgnoreCase)).OrderBy(c => RectOf(c).Top).ToList();
+    Expect(combos.Count == 5, $"the dialog has {combos.Count} lists, not 5");
+    return combos;
+}
+
+void ExpectStored(string expected)
+{
+    var stored = string.Join("; ", Stored().OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+    Expect(stored == expected, $"stored settings are \"{stored}\", expected \"{expected}\"");
+}
+
+void ExpectExit(Process process)
+{
+    if (!process.WaitForExit(10_000)) throw new InvalidOperationException("the saver is still running 10 s after it should have ended");
+    Expect(process.ExitCode == 0, $"the saver ended with exit code {process.ExitCode}");
+}
+
+static void Stop(Process process)
+{
+    try
+    {
+        if (!process.HasExited) process.Kill();
+    }
+    catch
+    {
+        // already gone
+    }
+}
+
+static void Expect(bool condition, string otherwise)
+{
+    if (!condition) throw new InvalidOperationException(otherwise);
+}
+
+static IntPtr WaitForWindow(Func<IntPtr> find, string what, Process process)
+{
+    var clock = Stopwatch.StartNew();
+    while (clock.Elapsed.TotalSeconds < 30)
+    {
+        var window = find();
+        if (window != IntPtr.Zero) return window;
+        if (process.HasExited) throw new InvalidOperationException($"the saver ended (exit code {process.ExitCode}) without showing {what}");
+        Thread.Sleep(200);
+    }
+    // Say what it did put up: a message box about a missing runtime, for one.
+    var seen = Windows(process.Id, hidden: true).Select(w =>
+        $"\n  {ClassOf(w)} \"{Text(w)}\" {RectOf(w)}{(Native.IsWindowVisible(w) ? "" : " hidden")}, parent {Native.GetParent(w)} [{string.Join(" | ", Children(w).Select(Text).Where(t => t.Length > 0))}]");
+    throw new InvalidOperationException($"no sign of {what} after 30 s; the saver {(process.HasExited ? "has ended" : process.Responding ? "is running" : "is not responding")}; its windows: {string.Join("", seen.DefaultIfEmpty("none"))}");
+}
+
+// ----- Pictures -----
+
+/// <summary>What the renderer draws for these settings in a window of this size.</summary>
+static Bitmap Reference(SaverOptions options, string countdown, Size size)
+{
+    var logic = new SignLogic();
+    logic.Configure(options, countdown);
+    var factor = SignRenderer.Oversample(size.Width, size.Height);
+    var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette);
+    var leds = new byte[logic.Width * logic.Height];
+    logic.Frame(DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture), leds);
+    renderer.Update(leds);
+    var drawn = new Bitmap(renderer.Width, renderer.Height, PixelFormat.Format32bppRgb);
+    var data = drawn.LockBits(new Rectangle(0, 0, drawn.Width, drawn.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+    Marshal.Copy(renderer.Pixels, 0, data.Scan0, renderer.Pixels.Length);
+    drawn.UnlockBits(data);
+    if (factor == 1) return drawn;
+    // A small window gets the larger picture scaled down, the way the saver paints it.
+    var scaled = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppRgb);
+    using (var graphics = Graphics.FromImage(scaled))
+    {
+        graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        graphics.DrawImage(drawn, new Rectangle(0, 0, size.Width, size.Height));
+    }
+    drawn.Dispose();
+    return scaled;
+}
+
+static Bitmap Capture(Rectangle area)
+{
+    var picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
+    using var graphics = Graphics.FromImage(picture);
+    graphics.CopyFromScreen(area.Location, System.Drawing.Point.Empty, area.Size);
+    return picture;
+}
+
+/// <summary>Mean difference per colour channel, 0–255, between two pictures of the same size.</summary>
+static double Difference(Bitmap a, Bitmap b)
+{
+    if (a.Size != b.Size) return 255;
+    int[] first = PixelsOf(a), second = PixelsOf(b);
+    long total = 0;
+    for (var i = 0; i < first.Length; i++)
+    {
+        int p = first[i], q = second[i];
+        total += Math.Abs(((p >> 16) & 255) - ((q >> 16) & 255)) + Math.Abs(((p >> 8) & 255) - ((q >> 8) & 255)) + Math.Abs((p & 255) - (q & 255));
+    }
+    return total / (first.Length * 3.0);
+}
+
+static int[] PixelsOf(Bitmap picture)
+{
+    var pixels = new int[picture.Width * picture.Height];
+    var data = picture.LockBits(new Rectangle(0, 0, picture.Width, picture.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+    Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+    picture.UnlockBits(data);
+    return pixels;
+}
+
+// ----- Other programs' windows -----
+
+/// <summary>A program's windows, wherever they are: on the desktop or inside another program's window.</summary>
+static List<IntPtr> Windows(int process, bool hidden = false)
+{
+    var found = new List<IntPtr>();
+    Native.EnumWindows((window, _) =>
+    {
+        foreach (var each in Children(window).Prepend(window))
+        {
+            if (Owner(each) == process && (hidden || Native.IsWindowVisible(each)) && !found.Contains(each)) found.Add(each);
+        }
+        return true;
+    }, IntPtr.Zero);
+    return found;
+}
+
+static List<IntPtr> Children(IntPtr parent)
+{
+    var found = new List<IntPtr>();
+    Native.EnumChildWindows(parent, (window, _) =>
+    {
+        found.Add(window);
+        return true;
+    }, IntPtr.Zero);
+    return found;
+}
+
+static int Owner(IntPtr window)
+{
+    Native.GetWindowThreadProcessId(window, out var process);
+    return (int)process;
+}
+
+static Rectangle RectOf(IntPtr window)
+{
+    Native.GetWindowRect(window, out var rect);
+    return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+}
+
+static string Text(IntPtr window)
+{
+    var text = new StringBuilder(512);
+    Native.SendMessage(window, Native.WmGetText, text.Capacity, text);
+    return text.ToString();
+}
+
+static string ClassOf(IntPtr window)
+{
+    var name = new StringBuilder(256);
+    Native.GetClassName(window, name, name.Capacity);
+    return name.ToString();
+}
+
+static List<string> Items(IntPtr combo)
+{
+    var items = new List<string>();
+    var count = (int)Native.SendMessage(combo, Native.CbGetCount, 0, 0);
+    for (var i = 0; i < count; i++)
+    {
+        var text = new StringBuilder(512);
+        Native.SendMessage(combo, Native.CbGetLbText, i, text);
+        items.Add(text.ToString());
+    }
+    return items;
+}
+
+static string Selected(IntPtr combo)
+{
+    var index = (int)Native.SendMessage(combo, Native.CbGetCurSel, 0, 0);
+    return index < 0 ? "" : Items(combo)[index];
+}
+
+/// <summary>Picks an item the way a person does: the list changes, then tells its dialog.</summary>
+static void Select(IntPtr combo, int index, string what)
+{
+    Expect(index >= 0, $"\"{what}\" is not in the list: {string.Join(", ", Items(combo).Take(12))}");
+    Native.SendMessage(combo, Native.CbSetCurSel, index, 0);
+    var command = (Native.CbnSelChange << 16) | (Native.GetDlgCtrlID(combo) & 0xFFFF);
+    Native.SendMessage(Native.GetParent(combo), Native.WmCommand, command, combo);
+}
+
+/// <summary>Presses the button or check box whose label starts with this text.</summary>
+static void Click(IntPtr dialog, string label)
+{
+    var button = Children(dialog).FirstOrDefault(c => Text(c).StartsWith(label, StringComparison.Ordinal));
+    Expect(button != IntPtr.Zero, $"the dialog has no \"{label}\": {string.Join(" | ", Children(dialog).Select(Text).Where(t => t.Length > 0))}");
+    Native.SendMessage(button, Native.BmClick, 0, 0);
+}
+
+/// <summary>A position inside a window, as mouse messages carry it.</summary>
+static nint Point(int x, int y) => (nint)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+
+// ----- The saver's stored settings -----
+
+static Dictionary<string, string> Stored()
+{
+    var stored = new Dictionary<string, string>();
+    using var key = Registry.CurrentUser.OpenSubKey(RegistryKey);
+    if (key is null) return stored;
+    foreach (var name in key.GetValueNames()) stored[name] = Convert.ToString(key.GetValue(name), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    return stored;
+}
+
+static void Store(Dictionary<string, string> values)
+{
+    Registry.CurrentUser.DeleteSubKeyTree(RegistryKey, throwOnMissingSubKey: false);
+    if (values.Count == 0) return;
+    using var key = Registry.CurrentUser.CreateSubKey(RegistryKey);
+    foreach (var (name, value) in values) key.SetValue(name, value);
+}
+
+/// <summary>A small window of this program's, standing in for the preview box of Windows' dialog.</summary>
+internal sealed class Host : IDisposable
+{
+    private readonly Thread _thread;
+    private Form? _form;
+
+    public IntPtr Handle { get; private set; }
+
+    public Host(Size size)
+    {
+        using var ready = new ManualResetEventSlim();
+        // Its own thread, handling messages all along: the saver's window becomes this one's child.
+        _thread = new Thread(() =>
+        {
+            _form = new Form
+            {
+                Text = "Preview box",
+                FormBorderStyle = FormBorderStyle.None,
+                StartPosition = FormStartPosition.Manual,
+                Location = new Point(80, 80),
+                AutoScaleMode = AutoScaleMode.None,
+                ClientSize = size,
+                TopMost = true,
+                ShowInTaskbar = false,
+                BackColor = Color.DimGray,
+            };
+            _form.Shown += (_, _) =>
+            {
+                Handle = _form.Handle;
+                ready.Set();
+            };
+            Application.Run(_form);
+        }) { IsBackground = true };
+        _thread.SetApartmentState(ApartmentState.STA);
+        _thread.Start();
+        if (!ready.Wait(15_000)) throw new InvalidOperationException("the preview box did not open");
+    }
+
+    public void Close()
+    {
+        if (_form is { IsHandleCreated: true, IsDisposed: false } form) form.Invoke(form.Close);
+        _thread.Join(5_000);
+    }
+
+    public void Dispose() => Close();
+}
+
+internal static class Native
+{
+    public const int WmGetText = 0x000D, WmKeyDown = 0x0100, WmCommand = 0x0111, WmMouseMove = 0x0200, WmLeftButtonDown = 0x0201;
+    public const int CbGetCount = 0x0146, CbGetCurSel = 0x0147, CbGetLbText = 0x0148, CbSetCurSel = 0x014E, CbnSelChange = 1;
+    public const int BmClick = 0x00F5;
+    public const int GwlExStyle = -20;
+    public const long WsExTopmost = 0x00000008;
+
+    public delegate bool EachWindow(IntPtr window, IntPtr unused);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Spot
+    {
+        public int X, Y;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EachWindow each, IntPtr unused);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr parent, EachWindow each, IntPtr unused);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetClientRect(IntPtr window, out Rect rect);
+
+    [DllImport("user32.dll")]
+    public static extern bool ClientToScreen(IntPtr window, ref Spot spot);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorPos(out Spot spot);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetParent(IntPtr window);
+
+    [DllImport("user32.dll")]
+    public static extern int GetDlgCtrlID(IntPtr window);
+
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    public static extern IntPtr SendMessage(IntPtr window, int message, nint first, nint second);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessage(IntPtr window, int message, nint first, StringBuilder text);
+
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    public static extern bool PostMessage(IntPtr window, int message, nint first, nint second);
+}
