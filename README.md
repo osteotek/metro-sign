@@ -24,11 +24,19 @@ Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs
 
 The sign is taken to hang at the station before the one it points to, in line order: "Направление Народное Ополчение" means the platform at Мнёвники. `&platform=Хорошёвская` puts it at the other neighbour.
 
-**This has not been run against the real API.** That host accepted connections from the machine this was written on and then never answered, so the request and response formats come from a third-party client ([RailwaysTimetableTelegram](https://github.com/ZhuravlevX/RailwaysTimetableTelegram)), and the tests use a mock built from its models. The API is undocumented and may change. If it answers differently, the two functions to adjust are `resolveStations()` and `pickTrain()` in `server.mjs`. Things most likely to need attention on first contact:
+### What the real feed gives
 
-- the host may only answer from Russian networks;
-- its certificate may not be trusted outside Russia; if so, point `NODE_EXTRA_CA_CERTS` at the CA file (checks are never disabled);
-- it may reject the proxy's honest User-Agent; `METRO_UA` overrides it, `METRO_API` the base URL.
+The proxy's requests were checked against the real API from a server in Russia on 8 December 2026 (the API did not answer from outside Russia). It responds, accepts the proxy's own User-Agent, and its answers have the shape the proxy expects. But the data is thin and hard to trust:
+
+- **Some lines return nothing.** The Central Circle and lines 15, 16 and 17 gave no trains at all, and the Big Circle Line only at one of its 29 stations. With a station on those lines the sign simply keeps simulating.
+- **One train per track**, not a list: the next arrival in each direction.
+- **Half the trains cannot be placed.** Each train names the station it is coming from. For about half of them that was not a neighbour of the station asked about, often a station on another line, so the data may not belong to that station at all. The API's arrivals appear to number stations differently from its own station list; that mapping has not been worked out.
+
+So the proxy only uses a train the feed says is arriving from the neighbouring station on the far side of the sign, and drops the rest. In a one-off survey of every platform and direction (582), the feed had trains for 213 and the proxy accepted a time for 57. Even an accepted time is unverified: nothing was compared with a real sign or timetable. Treat live mode as an experiment.
+
+The station chooser's status line says when the sign is simulating because the feed had nothing usable.
+
+Settings: `METRO_API` overrides the base URL and `METRO_UA` the User-Agent. If the certificate is not trusted on your machine, point `NODE_EXTRA_CA_CERTS` at the CA file; checks are never disabled. The request and response formats were first taken from a third-party client ([RailwaysTimetableTelegram](https://github.com/ZhuravlevX/RailwaysTimetableTelegram)); the two functions that depend on them are `resolveStations()` and `pickTrain()` in `server.mjs`.
 
 ## Choosing a station
 

@@ -10,12 +10,17 @@
 // If the upstream certificate is not trusted on this machine, point Node's own
 // NODE_EXTRA_CA_CERTS at the missing CA file; certificate checks are never switched off here.
 //
-// The upstream API is undocumented. Its shape is taken from a third-party client
-// (github.com/ZhuravlevX/RailwaysTimetableTelegram), not from a response seen by this project:
-//   GET {api}/schema/v1.0             { data: { stations: [{ id, name: { ru }, lineId }], lines: [{ id, name: { ru } }] } }
-//   GET {api}/stations/v2/{id}/wagons { data: { <track>: [{ prevStation, nextStation, arrivalTime, wagons: { 1: 'low', … } }] } }
-// with arrivalTime in seconds. Everything that depends on that shape is in resolveStations()
-// and pickTrain() below.
+// The upstream API is undocumented. Read from a server in Russia on 2026-12-08 it answered:
+//   GET {api}/schema/v1.0             { data: { stations: [{ id, name: { ru }, lineId }], lines: [{ id, name: { ru } }],
+//                                               connections: [{ stationFromId, stationToId }] } }
+//   GET {api}/stations/v2/{id}/wagons { data: { <key>: [{ way, prevStation, nextStation, arrivalTime, wagons: { 1: 'low', … } }] } }
+// One train per track: nextStation is the station asked about, prevStation the one the train is
+// coming from, arrivalTime is in seconds. Two things make the feed hard to trust:
+//   - Many lines return nothing, the Big Circle Line among them.
+//   - On about half the stations prevStation is not a neighbour of the station asked about
+//     (often a station on another line), so those trains cannot be tied to a platform, and may
+//     not belong to that station at all. pickTrain() drops them.
+// Everything that depends on the upstream shape is in resolveStations() and pickTrain().
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -44,16 +49,31 @@ const MIME = {
   '.mp4': 'video/mp4',
 };
 
-/** Station names compare case-insensitively, with ё as е and "линия" dropped from line names. */
-export const nameKey = (text) =>
-  String(text ?? '').toLowerCase().replaceAll('ё', 'е').replace(/\s+линия$/, '').replace(/\s+/g, ' ').trim();
+// The metro's own spelling where it differs from the chooser's (after nameKey's folding).
+const ALIASES = new Map([['московское центральное кольцо', 'мцк']]);
+
+/**
+ * Names compare case-insensitively, with ё as е, "имени" as "им." (the metro writes
+ * "Библиотека им. Ленина") and "линия" dropped from line names.
+ */
+export function nameKey(text) {
+  const key = String(text ?? '')
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .replace(/(^|\s)имени(?=\s|$)/g, '$1им.')
+    .replace(/\s+линия$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return ALIASES.get(key) ?? key;
+}
 
 class UpstreamError extends Error {}
 
 /**
  * Finds the upstream ids of the station the sign hangs at and of the station it points towards.
  * Both must be on one line; lineName picks between lines that share both names (e.g. Киевская and
- * Смоленская exist on lines 3 and 4). Returns { station, towards } or null.
+ * Смоленская exist on lines 3 and 4). Returns { station, towards, neighbours } or null, where
+ * neighbours are the ids of the stations next to `station` on its line.
  */
 export function resolveStations(schema, stationName, towardsName, lineName = '') {
   const stations = schema?.stations ?? [];
@@ -68,30 +88,42 @@ export function resolveStations(schema, stationName, towardsName, lineName = '')
     return key !== '' && wanted !== '' && (key.includes(wanted) || wanted.includes(key));
   };
   const [station, towards] = pairs.find(onWantedLine) ?? pairs[0];
-  return { station, towards };
+  const lineOf = new Map(stations.map((s) => [s.id, s.lineId]));
+  const neighbours = [];
+  for (const c of schema.connections ?? []) {
+    const other = c.stationFromId === station.id ? c.stationToId : c.stationToId === station.id ? c.stationFromId : null;
+    if (other !== null && lineOf.get(other) === station.lineId && !neighbours.includes(other)) neighbours.push(other);
+  }
+  return { station, towards, neighbours };
 }
 
 /**
- * Picks the next train heading towards station `towardsId` out of a wagons response.
- * Trains come grouped by track. A train bound for `towardsId` approaches from the other side,
- * so its prevStation is some other station; a train on the opposite track comes from `towardsId`.
- * (That is the rule the third-party client uses.) Returns { arrivesIn, cars } or null.
+ * Picks the next train heading from station `stationId` towards `towardsId` out of a wagons
+ * response. A train is used only if the feed says it is arriving at this station from one of
+ * its neighbours on the line; of those, the one bound for `towardsId` is the one coming from
+ * the other side. The feed gives one train per track, so at most one qualifies.
+ * Returns { arrivesIn, cars }, or null with `rejected` counting trains that failed the check.
  */
-export function pickTrain(wagons, towardsId) {
+export function pickTrain(wagons, stationId, towardsId, neighbours) {
   let best = null;
+  let rejected = 0;
   for (const group of Object.values(wagons?.data ?? {})) {
     if (!Array.isArray(group)) continue;
-    const first = group
-      .filter((t) => Number.isFinite(t?.arrivalTime))
-      .sort((a, b) => a.arrivalTime - b.arrivalTime)[0];
-    if (!first || first.prevStation === towardsId) continue;
-    if (!best || first.arrivalTime < best.arrivalTime) best = first;
+    for (const train of group) {
+      if (!Number.isFinite(train?.arrivalTime)) continue;
+      if (train.nextStation !== stationId || !neighbours.includes(train.prevStation)) {
+        rejected++;
+        continue;
+      }
+      if (train.prevStation === towardsId) continue; // the opposite platform's train
+      if (!best || train.arrivalTime < best.arrivalTime) best = train;
+    }
   }
-  if (!best) return null;
+  if (!best) return { train: null, rejected };
   const cars = Object.entries(best.wagons ?? {})
     .sort(([a], [b]) => Number(a) - Number(b))
     .map(([, load]) => String(load));
-  return { arrivesIn: Math.max(0, Math.round(best.arrivalTime)), cars };
+  return { train: { arrivesIn: Math.max(0, Math.round(best.arrivalTime)), cars }, rejected };
 }
 
 /** Builds the request handler. Options exist so tests can point it at a mock upstream. */
@@ -147,17 +179,17 @@ export function createApp({
     const found = resolveStations(await getSchema(), stationName, towardsName, query.get('line') ?? '');
     if (!found) return [404, { error: `no line has both "${stationName}" and "${towardsName}"` }];
     const { at, value } = await getWagons(found.station.id);
-    const train = pickTrain(value, found.towards.id);
-    return [
-      200,
-      {
-        station: { id: found.station.id, name: found.station.name.ru },
-        towards: { id: found.towards.id, name: found.towards.name.ru },
-        arrivesIn: train ? train.arrivesIn : null,
-        cars: train ? train.cars : [],
-        age: now() - at, // milliseconds since this was read from the metro API
-      },
-    ];
+    const { train, rejected } = pickTrain(value, found.station.id, found.towards.id, found.neighbours);
+    const body = {
+      station: { id: found.station.id, name: found.station.name.ru },
+      towards: { id: found.towards.id, name: found.towards.name.ru },
+      arrivesIn: train ? train.arrivesIn : null,
+      cars: train ? train.cars : [],
+      age: now() - at, // milliseconds since this was read from the metro API
+    };
+    // Say why there is no time, so the page can show it.
+    if (!train) body.note = rejected ? 'the metro feed has trains here it cannot place on this line' : 'the metro feed has no train for this platform';
+    return [200, body];
   }
 
   async function serveFile(pathname, res, headOnly) {

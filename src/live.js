@@ -37,6 +37,7 @@ export class LiveFeed {
     this.staleAfter = staleAfter;
     this.lastSuccess = 0;
     this.error = 'connecting';
+    this.note = null; // why the last answer carried no arrival time, if it did not
     this.timer = 0;
     this.stopped = true;
   }
@@ -66,7 +67,8 @@ export class LiveFeed {
       if (this.stopped) return;
       this.lastSuccess = Date.now();
       this.error = null;
-      if (Number.isFinite(body.arrivesIn)) this.onArrival(Date.now() - (body.age ?? 0) + body.arrivesIn * 1000);
+      this.note = Number.isFinite(body.arrivesIn) ? null : (body.note ?? 'no train reported');
+      if (this.note === null) this.onArrival(Date.now() - (body.age ?? 0) + body.arrivesIn * 1000);
     } catch (error) {
       if (this.stopped) return;
       this.error = error.name === 'TimeoutError' ? 'no answer from the proxy' : error.message;

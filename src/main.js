@@ -124,6 +124,7 @@ function feedStatusText() {
   if (config.fixed) return 'Симуляция · Simulated arrivals (the countdown is frozen)';
   if (!feed) return `Симуляция · Simulated arrivals (${feedProblem ?? 'starting'})`;
   const where = `${feedTarget.station} → ${feedTarget.towards}`;
+  if (feed.status === 'live' && feed.note) return `Симуляция: в данных метро нет поезда · Simulating: ${feed.note} (${where})`;
   if (feed.status === 'live') return `Данные метро · Live from the metro (${where})`;
   return `Нет живых данных, идёт симуляция · No live data, simulating (${where}: ${feed.error ?? 'no recent answer'})`;
 }
