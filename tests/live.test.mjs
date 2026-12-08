@@ -200,6 +200,38 @@ test('the proxy answers with the car loads of that train and caches upstream cal
   }
 });
 
+test('the proxy does not flip between the trains two metro servers name for one stretch', async () => {
+  // The real API answers from servers that hold different trains for the same stretch.
+  const train = (id) => ({ success: true, data: { 264: [{ id, way: 'ГП2', prevStation: 264, nextStation: 220, wagons: { 1: id === 'a' ? 'low' : 'high' } }] } });
+  const answers = [];
+  const metro = await listen((req, res) => {
+    const body = req.url === '/schema/v1.0' ? { success: true, data: SCHEMA } : (answers.shift() ?? { success: true, data: {} });
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+  });
+  let clock = 1_000_000;
+  const proxy = await listen(createApp({ api: urlOf(metro), now: () => clock }));
+  const ask = async (...upstream) => {
+    answers.push(...upstream);
+    clock += 10_000; // past the cache, like the page's next poll
+    return (await (await fetch(`${urlOf(proxy)}/api/train?${new URLSearchParams({ station: 'Хорошёвская', towards: 'ЦСКА' })}`)).json()).train;
+  };
+  try {
+    assert.equal(await ask(train('a')), 'a');
+    assert.equal(await ask(train('b')), 'b', 'a train not named before is taken as the newer one');
+    assert.equal(await ask(train('a')), 'b', 'the other server repeating its old train changes nothing');
+    assert.equal(await ask(train('b')), 'b');
+    assert.equal(await ask({ success: true, data: {} }), 'b', 'nor does a server that has no train there');
+    assert.equal(await ask(train('c')), 'c', 'a new train replaces it');
+    clock += 6 * 60_000; // the feed has not named c for a while: whatever it names now is shown
+    assert.equal(await ask(train('a')), 'a');
+    clock += 6 * 60_000;
+    assert.equal(await ask({ success: true, data: {} }), null, 'and nothing, when it names nothing');
+  } finally {
+    await close(proxy);
+    await close(metro);
+  }
+});
+
 test('the proxy reports 502 with a reason when the metro API fails or is unreachable', async () => {
   const metro = await mockMetro({ down: true });
   const proxy = await listen(createApp({ api: metro.url }));

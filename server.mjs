@@ -19,10 +19,14 @@
 //     its own way; feed-numbers.json is that numbering as far as it has been worked out.
 //   - Each entry is the last train the feed heard from on the stretch prevStation → nextStation,
 //     with how full its cars were. It can be minutes or an hour old, and nothing says which.
+//   - The API's servers hold different trains for one stretch and answer in turn; settle()
+//     keeps the proxy's answer from flipping between them.
 //   - arrivalTime is not a time to arrival: it is one number per prevStation, the same for both
 //     directions, and it does not count down. It is ignored here.
 // So the proxy passes on car loads only. Everything that depends on the upstream shape is in
-// resolveStations(), feedNumbers() and pickTrain().
+// resolveStations(), feedNumbers() and pickTrain(). The API describes itself at {api}/v3/api-docs
+// (40 methods on 2026-12-08, none with arrival times; GET {api}/stations/v1/wagons is the same
+// feed for the whole network in one answer).
 
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -33,6 +37,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_TTL_MS = 6 * 60 * 60 * 1000;
 const ARRIVALS_TTL_MS = 5000;
+const REMEMBER_MS = 30 * 60 * 1000; // how long a train counts as already seen on a stretch
+const KEEP_MS = 5 * 60 * 1000; // how long a train stays on show after the feed last named it
 const UPSTREAM_TIMEOUT_MS = 8000;
 
 const MIME = {
@@ -151,6 +157,7 @@ export function createApp({
 } = {}) {
   let schema = null; // { at, value }
   const wagons = new Map(); // feed station number → { at, value }
+  const shown = new Map(); // stretch → the train on show for it, and the trains named for it lately (see settle)
 
   async function upstream(path) {
     let response;
@@ -188,6 +195,29 @@ export function createApp({
     return entry;
   }
 
+  /**
+   * The train to show for a stretch, given the one the feed named just now (or null). The API's
+   * servers answer in turn and name different trains for the same stretch, so the answer would
+   * flip between them on every request. A train replaces the one on show only if it has not
+   * been named for this stretch in the last half hour; a train the feed stops naming is kept
+   * for a few minutes, since one server may simply not have it.
+   */
+  function settle(key, train) {
+    const t = now();
+    const state = shown.get(key) ?? shown.set(key, { train: null, at: 0, seen: new Map() }).get(key);
+    for (const [id, at] of state.seen) if (t - at > REMEMBER_MS) state.seen.delete(id);
+    if (state.train && t - state.at > KEEP_MS) state.train = null;
+    if (train) {
+      const isNew = !state.seen.has(train.id);
+      state.seen.set(train.id, t);
+      if (isNew || !state.train || state.train.id === train.id) {
+        state.train = train;
+        state.at = t;
+      }
+    }
+    return state.train;
+  }
+
   async function handleTrain(query) {
     const stationName = query.get('station');
     const towardsName = query.get('towards');
@@ -207,7 +237,7 @@ export function createApp({
     if (found.neighbours.every((id) => id === found.towards.id)) return [200, { ...body, note: 'trains for this platform start here, so the feed has none on their way to it' }];
     if (numbers.station === null || !numbers.from.length) return [200, { ...body, note: "the metro feed's number for this station is not known" }];
     const { at, value } = await getWagons(numbers.station);
-    const train = pickTrain(value, numbers.station, numbers.from);
+    const train = settle(`${numbers.station}|${numbers.from}`, pickTrain(value, numbers.station, numbers.from));
     body.age = now() - at;
     if (!train) return [200, { ...body, note: 'the metro feed has no train for this platform' }];
     return [200, { ...body, train: train.id, cars: train.cars }];
