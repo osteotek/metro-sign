@@ -259,11 +259,17 @@ sign.addEventListener('click', () => {
 // The hidden button over the pictograms opens the station chooser (loaded on first use).
 let picker = null;
 
+/** The tab shows the station, in the sign's first language so it does not flip with the screen. */
+function updateTitle() {
+  document.title = config.names[config.languages[0]] ?? config.names.ru;
+}
+
 function applyStation({ name, nameEn, line, color }) {
   config.names = { ru: name, en: nameEn };
   config.line = line;
   config.lineColor = color;
   config.platform = null; // it named a neighbour of the previous station
+  updateTitle();
   renderer.setPalette([null, config.tint, config.lineColor]);
   render();
   startFeed();
@@ -292,6 +298,7 @@ document.getElementById('station-button').addEventListener('click', async (event
   picker.open({ name: config.names.ru, line: config.line });
 });
 
+updateTitle();
 layout();
 tick();
 startFeed();
