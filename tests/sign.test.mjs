@@ -13,7 +13,7 @@ import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
 import { ledColor, matches } from '../src/picker.js';
 import { dotGap } from '../src/led-renderer.js';
-import { HOUSING, ledPitch } from '../src/layout.js';
+import { HOUSING, ledPitch, wideGaps } from '../src/layout.js';
 
 const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
 const EN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -263,14 +263,22 @@ test('the sign fits the screen it is given, and fills an upright phone when turn
   assert.equal(ledPitch(10, 10, 1), 1, 'never less than one pixel per LED');
 });
 
-test('LED dots keep a visible gap on dense screens and the usual one elsewhere', () => {
-  assert.equal(dotGap(4, 1), 1, 'desktop: a fifth of the pitch, as before');
-  assert.equal(dotGap(8, 2), 2);
-  assert.equal(dotGap(10, 1), 2);
-  // Phones: the gap is at least half a CSS pixel wide instead of a single physical pixel.
-  assert.equal(dotGap(4, 3), 2);
-  assert.equal(dotGap(8, 3), 3);
-  assert.equal(dotGap(6, 2), 2);
-  for (let p = 3; p <= 40; p++) for (const dpr of [1, 2, 3]) assert.ok(dotGap(p, dpr) >= 1 && dotGap(p, dpr) < p, `pitch ${p} at ${dpr}×`);
-  assert.equal(dotGap(2, 1), 0, 'too small for dots');
+test('LED dots have wider gaps only on phones', () => {
+  // Normal gap: a fifth of the pitch.
+  assert.equal(dotGap(4), 1);
+  assert.equal(dotGap(7), 1);
+  assert.equal(dotGap(8), 2);
+  assert.equal(dotGap(10), 2);
+  // Wide gap: two fifths.
+  assert.equal(dotGap(4, true), 2);
+  assert.equal(dotGap(8, true), 3);
+  for (let p = 3; p <= 40; p++) for (const wide of [false, true]) assert.ok(dotGap(p, wide) >= 1 && dotGap(p, wide) < p, `pitch ${p}`);
+  assert.equal(dotGap(2, true), 0, 'too small for dots');
+
+  // Which screens get the wide gap: touch screens with LEDs under 4 CSS pixels.
+  assert.equal(wideGaps(8, 3, true), true, 'phone, sign filling the screen');
+  assert.equal(wideGaps(4, 3, true), true, 'phone, sign upright');
+  assert.equal(wideGaps(7, 2, false), false, 'dense laptop display in a medium window');
+  assert.equal(wideGaps(4, 1, false), false, 'desktop');
+  assert.equal(wideGaps(12, 2, true), false, 'large tablet: LEDs are big enough already');
 });

@@ -40,7 +40,7 @@ The choice is also remembered in the browser, so opening the page without a stat
 
 ## On a phone
 
-The sign sizes itself to the screen. Held sideways, a phone shows it upright. Held upright, a touch screen shows it lying on its side, filling the screen, so you read it by turning the phone; `?rotate=0` keeps it upright and small instead. On phones and other dense screens the LEDs are drawn with wider gaps, so the matrix stays visible at that size.
+The sign sizes itself to the screen. Held sideways, a phone shows it upright. Held upright, a touch screen shows it lying on its side, filling the screen, so you read it by turning the phone; `?rotate=0` keeps it upright and small instead. On phones the LEDs are drawn with wider gaps, so the matrix stays visible at that size, and with a stronger glow to make up for the smaller dots.
 
 To use a phone as the sign, add the page to the home screen ("Add to Home Screen" in Safari, "Install app" in Chrome): it then opens full screen without browser bars, and on Android in landscape. The page asks the browser to keep the screen on while it is showing; `?awake=0` turns that off. On a small screen the station chooser fills the whole screen, and the hidden button keeps a fingertip-sized tap area.
 

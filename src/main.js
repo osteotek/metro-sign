@@ -1,6 +1,6 @@
 import { Framebuffer } from './framebuffer.js';
 import { LedRenderer } from './led-renderer.js';
-import { ledPitch } from './layout.js';
+import { ledPitch, wideGaps } from './layout.js';
 import { describe, drawScreen, PANEL, STRINGS, TRAIN_TRAVEL } from './screens.js';
 import { TrainSim, languageAt, clockAt } from './sim.js';
 
@@ -86,6 +86,7 @@ const config = readConfig();
 const sign = document.getElementById('sign');
 const scene = document.querySelector('.scene');
 const uprightTouchScreen = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
+const touchScreen = window.matchMedia('(pointer: coarse)');
 const fb = new Framebuffer(PANEL.width, PANEL.height);
 const renderer = new LedRenderer(document.getElementById('leds'), document.getElementById('bloom'), {
   cols: PANEL.width,
@@ -141,7 +142,10 @@ function layout() {
   const pitch = ledPitch(width, height, dpr, rotated);
   sign.style.setProperty('--u', `${pitch / dpr}px`);
   sign.classList.toggle('sign--rotated', rotated);
-  renderer.resize(pitch, dpr);
+  // Phones get wider gaps between dots so the matrix shows, and a stronger glow to make up the light.
+  const wide = wideGaps(pitch, dpr, touchScreen.matches);
+  sign.classList.toggle('sign--phone', wide);
+  renderer.resize(pitch, wide);
   render();
 }
 
@@ -189,6 +193,7 @@ function tick() {
 window.addEventListener('resize', layout);
 window.visualViewport?.addEventListener('resize', layout);
 uprightTouchScreen.addEventListener('change', layout);
+touchScreen.addEventListener('change', layout);
 
 // Keep the display on while the sign is visible. Browsers drop the lock whenever the page is
 // hidden, and some only grant it after a tap, so it is asked for again on both occasions.

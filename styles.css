@@ -111,6 +111,11 @@ body {
   pointer-events: none;
 }
 
+/* Phones draw smaller dots with wider gaps; a stronger glow gives back the light that costs. */
+.sign--phone #bloom {
+  opacity: 0.62;
+}
+
 
 .sign__marks {
   position: absolute;

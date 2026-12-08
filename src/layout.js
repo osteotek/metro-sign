@@ -17,3 +17,12 @@ export function ledPitch(width, height, dpr = 1, rotated = false) {
     : Math.min(across / HOUSING.width, down / HOUSING.height);
   return Math.max(1, Math.floor(fit * dpr));
 }
+
+/**
+ * Whether to draw wider gaps between LED dots: only on touch screens whose LEDs come out smaller
+ * than 4 CSS pixels, which in practice means phones. Laptops with dense displays keep the
+ * normal gaps; widening them there only made the text dimmer.
+ */
+export function wideGaps(pitch, dpr, touch) {
+  return touch && pitch / dpr < 4;
+}

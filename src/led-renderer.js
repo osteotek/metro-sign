@@ -1,17 +1,13 @@
 // Draws a Framebuffer as a matrix of LED dots on a canvas, with a soft bloom layer on top.
 
-/** Below this many CSS pixels per LED the matrix is "dense": phones and other high-density screens. */
-const DENSE_BELOW = 4;
-
 /**
  * Dark gap between neighbouring LED dots, in device pixels, for a pitch in device pixels.
- * On a dense screen a fifth of the pitch is too thin to see (one physical pixel on a phone),
- * so the gap takes two fifths there and the dots read as separate lights.
+ * Normally a fifth of the pitch. `wide` makes it two fifths: on a phone a fifth is one or two
+ * physical pixels, too thin to see, and the text would look solid instead of made of lights.
  */
-export function dotGap(pitch, dpr = 1) {
+export function dotGap(pitch, wide = false) {
   if (pitch < 3) return 0; // too small for dots at all: solid squares
-  const dense = pitch / dpr < DENSE_BELOW;
-  return Math.max(1, Math.round(pitch * (dense ? 0.4 : 0.2)));
+  return Math.max(1, Math.round(pitch * (wide ? 0.4 : 0.2)));
 }
 
 export class LedRenderer {
@@ -27,7 +23,7 @@ export class LedRenderer {
     this.palette = palette;
     this.seams = seams;
     this.pitch = 0;
-    this.dpr = 1;
+    this.wide = false;
     this.last = null;
   }
 
@@ -37,11 +33,11 @@ export class LedRenderer {
     this.last = null;
   }
 
-  /** pitch: device pixels per LED (integer); dpr: device pixels per CSS pixel. */
-  resize(pitch, dpr = 1) {
-    if (pitch === this.pitch && dpr === this.dpr) return;
+  /** pitch: device pixels per LED (integer); wide: draw the wider gaps between dots (see dotGap). */
+  resize(pitch, wide = false) {
+    if (pitch === this.pitch && wide === this.wide) return;
     this.pitch = pitch;
-    this.dpr = dpr;
+    this.wide = wide;
     this.canvas.width = this.cols * pitch;
     this.canvas.height = this.rows * pitch;
     // The bloom layer only needs to be coarse: CSS stretches and blurs it.
@@ -63,7 +59,7 @@ export class LedRenderer {
       g.fillRect(0, 0, p, p);
       return c;
     }
-    const gap = dotGap(p, this.dpr);
+    const gap = dotGap(p, this.wide);
     const size = p - gap;
     const off = Math.floor(gap / 2);
     g.beginPath();
