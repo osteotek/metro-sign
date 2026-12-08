@@ -1,0 +1,48 @@
+// What the sign shows at one instant. No browser APIs here: the page and the macOS screen
+// saver both build their screens through this.
+
+import { TRAIN_TRAVEL } from './screens.js';
+import { languageAt, clockAt } from './sim.js';
+
+// The train strip on the arrival screen brakes in from the right and pulls away to the left.
+export const SLIDE_IN_MS = 1600;
+export const SLIDE_OUT_MS = 1300;
+
+/** Columns the train strip is away from its resting place, for a state from TrainSim.state(). */
+export function trainOffset(state) {
+  if (state.sinceArrival === undefined) return 0;
+  if (state.sinceArrival < SLIDE_IN_MS) {
+    const t = 1 - state.sinceArrival / SLIDE_IN_MS;
+    return Math.round(TRAIN_TRAVEL * t * t * t);
+  }
+  if (state.untilDeparture < SLIDE_OUT_MS) {
+    const t = 1 - state.untilDeparture / SLIDE_OUT_MS;
+    return -Math.round(TRAIN_TRAVEL * t * t);
+  }
+  return 0;
+}
+
+/**
+ * config: { names: { ru, en }, line, languages, period, timeZone, arrival }
+ * state:  { remaining } or { remaining: null, sinceArrival, untilDeparture } (see TrainSim.state)
+ * still:  keep the train strip at rest (reduced motion)
+ * Returns { view, sliding }: the argument for drawScreen(), and whether the strip is moving or
+ * about to, which calls for redrawing many times a second instead of once.
+ */
+export function viewAt(now, config, state, still = false) {
+  const lang = languageAt(now, config.languages, config.period);
+  const clock = clockAt(now, config.timeZone);
+  const animated = config.arrival === 'message' && !still && state.sinceArrival !== undefined;
+  const view = {
+    lang,
+    name: config.names[lang] ?? config.names.ru,
+    line: config.line,
+    date: clock.date,
+    time: clock.time,
+    remaining: state.remaining,
+    arrival: config.arrival,
+    trainOffset: animated ? trainOffset(state) : 0,
+  };
+  const sliding = animated && (state.sinceArrival < SLIDE_IN_MS || state.untilDeparture < SLIDE_OUT_MS + 1000);
+  return { view, sliding };
+}

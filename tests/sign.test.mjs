@@ -13,6 +13,7 @@ import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
 import { ledColor, matches } from '../src/picker.js';
 import { HOUSING, ledPitch } from '../src/layout.js';
+import { SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/view.js';
 
 const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
 const EN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -260,4 +261,27 @@ test('the sign fits the screen it is given, and fills an upright phone when turn
   assert.equal(ledPitch(390, 844, 3, true), 8);
   assert.equal(ledPitch(844, 390, 3, false), 8, 'same size as holding the phone sideways');
   assert.equal(ledPitch(10, 10, 1), 1, 'never less than one pixel per LED');
+});
+
+test('the view for an instant follows language, clock and the train state', () => {
+  const config = { names: { ru: 'ЦСКА', en: 'CSKA' }, line: '11', languages: ['ru', 'en'], period: 6, timeZone: 'Europe/Moscow', arrival: 'message' };
+  const t = Date.parse('2026-12-03T19:11:24Z'); // 22:11:24 in Moscow, in a Russian slot
+  const counting = viewAt(t, config, { remaining: 94 });
+  assert.deepEqual(counting.view, { lang: 'ru', name: 'ЦСКА', line: '11', date: '03.12.2026', time: '22:11', remaining: 94, arrival: 'message', trainOffset: 0 });
+  assert.equal(counting.sliding, false);
+  assert.equal(viewAt(t + 6000, config, { remaining: 88 }).view.name, 'CSKA');
+
+  // Arriving: the strip starts a full travel away, comes to rest, and leaves the other way.
+  assert.equal(trainOffset({ sinceArrival: 0, untilDeparture: 8000 }), TRAIN_TRAVEL);
+  assert.equal(trainOffset({ sinceArrival: SLIDE_IN_MS, untilDeparture: 8000 - SLIDE_IN_MS }), 0);
+  assert.ok(trainOffset({ sinceArrival: 7900, untilDeparture: 100 }) < -TRAIN_TRAVEL / 2);
+  const arriving = viewAt(t, config, { remaining: null, sinceArrival: 200, untilDeparture: 7800 });
+  assert.ok(arriving.view.trainOffset > 0 && arriving.sliding);
+  const standing = viewAt(t, config, { remaining: null, sinceArrival: 4000, untilDeparture: 4000 });
+  assert.deepEqual([standing.view.trainOffset, standing.sliding], [0, false]);
+  assert.equal(viewAt(t, config, { remaining: null, sinceArrival: 7000, untilDeparture: 1000 + SLIDE_OUT_MS - 1 }).sliding, true, 'redraw fast just before it leaves');
+
+  // Reduced motion, or the real sign's blank arrival: nothing moves.
+  assert.deepEqual(Object.values(viewAt(t, config, { remaining: null, sinceArrival: 200, untilDeparture: 7800 }, true)).map((v) => v.trainOffset ?? v), [0, false]);
+  assert.equal(viewAt(t, { ...config, arrival: 'blank' }, { remaining: null, sinceArrival: 200, untilDeparture: 7800 }).sliding, false);
 });

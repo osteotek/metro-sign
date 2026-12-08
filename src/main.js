@@ -1,8 +1,9 @@
 import { Framebuffer } from './framebuffer.js';
 import { LedRenderer } from './led-renderer.js';
 import { ledPitch } from './layout.js';
-import { describe, drawScreen, PANEL, STRINGS, TRAIN_TRAVEL } from './screens.js';
-import { TrainSim, languageAt, clockAt } from './sim.js';
+import { describe, drawScreen, PANEL, STRINGS } from './screens.js';
+import { TrainSim } from './sim.js';
+import { viewAt } from './view.js';
 
 const TINTS = {
   white: '#f2f6ff',
@@ -64,23 +65,7 @@ function fixedState(fixed) {
   return { remaining: (m || 0) * 60 + (s || 0) };
 }
 
-// The train strip on the arrival screen brakes in from the right and pulls away to the left.
-const SLIDE_IN_MS = 1600;
-const SLIDE_OUT_MS = 1300;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-function trainOffset(state) {
-  if (state.sinceArrival === undefined || reducedMotion.matches) return 0;
-  if (state.sinceArrival < SLIDE_IN_MS) {
-    const t = 1 - state.sinceArrival / SLIDE_IN_MS;
-    return Math.round(TRAIN_TRAVEL * t * t * t);
-  }
-  if (state.untilDeparture < SLIDE_OUT_MS) {
-    const t = 1 - state.untilDeparture / SLIDE_OUT_MS;
-    return -Math.round(TRAIN_TRAVEL * t * t);
-  }
-  return 0;
-}
 
 const config = readConfig();
 const sign = document.getElementById('sign');
@@ -150,31 +135,14 @@ function layout() {
 /** Draws the current screen; returns true while the train strip is mid-slide. */
 function render() {
   const now = Number.isNaN(frozenAt) ? Date.now() : frozenAt;
-  const lang = languageAt(now, config.languages, config.period);
-  const clock = clockAt(now, config.timeZone);
   const state = config.fixed ? fixedState(config.fixed) : sim.state(now);
-  const offset = config.arrival === 'message' ? trainOffset(state) : 0;
-  const view = {
-    lang,
-    name: config.names[lang] ?? config.names.ru,
-    line: config.line,
-    date: clock.date,
-    time: clock.time,
-    remaining: state.remaining,
-    arrival: config.arrival,
-    trainOffset: offset,
-  };
+  const { view, sliding } = viewAt(now, config, state, reducedMotion.matches);
   drawScreen(fb, view);
   renderer.draw(fb);
-  document.documentElement.lang = lang;
+  document.documentElement.lang = view.lang;
   document.documentElement.dataset.feed = feed ? feed.status : 'simulation';
   sign.setAttribute('aria-label', describe(view));
   if (pickerDialog.open) feedStatus.textContent = feedStatusText();
-  const sliding =
-    state.sinceArrival !== undefined &&
-    config.arrival === 'message' &&
-    !reducedMotion.matches &&
-    (state.sinceArrival < SLIDE_IN_MS || state.untilDeparture < SLIDE_OUT_MS + 1000);
   return sliding;
 }
 
