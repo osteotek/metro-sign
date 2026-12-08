@@ -141,6 +141,7 @@ function layout() {
   const pitch = ledPitch(width, height, dpr, rotated);
   sign.style.setProperty('--u', `${pitch / dpr}px`);
   sign.classList.toggle('sign--rotated', rotated);
+  sign.classList.toggle('sign--small', pitch / dpr < 4); // styles.css strengthens the glow there
   renderer.resize(pitch);
   render();
 }
