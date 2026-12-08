@@ -8,7 +8,9 @@ import { small } from '../src/fonts/small.js';
 import { bold } from '../src/fonts/bold.js';
 import { name, badge } from '../src/fonts/name.js';
 import { digits, DIGIT_WIDTH, DIGIT_HEIGHT } from '../src/fonts/digits.js';
-import { BADGE_SIZE, COLOR, drawBadge, drawScreen, fitName, loadColor, palette, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
+import { BADGE_SIZE, BRIGHTNESS_LEVELS, brightnessFrom, COLOR, describe, drawBadge, drawScreen, fitName, loadColor, palette, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
+import { HOURS } from '../src/hours.js';
+import { headwayAt, hoursFor, moscowTime, serviceDay, USUAL_HOURS } from '../src/service.js';
 import { badgeCells } from '../src/favicon.js';
 import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
@@ -275,7 +277,7 @@ test('the view for an instant follows language, clock and the train state', () =
   const config = { names: { ru: 'ЦСКА', en: 'CSKA' }, line: '11', languages: ['ru', 'en'], period: 6, timeZone: 'Europe/Moscow', arrival: 'message' };
   const t = Date.parse('2026-12-03T19:11:24Z'); // 22:11:24 in Moscow, in a Russian slot
   const counting = viewAt(t, config, { remaining: 94 });
-  assert.deepEqual(counting.view, { lang: 'ru', name: 'ЦСКА', line: '11', date: '03.12.2026', time: '22:11', remaining: 94, arrival: 'message', trainOffset: 0, cars: null });
+  assert.deepEqual(counting.view, { lang: 'ru', name: 'ЦСКА', line: '11', date: '03.12.2026', time: '22:11', remaining: 94, closed: null, arrival: 'message', trainOffset: 0, cars: null });
   assert.equal(counting.sliding, false);
   assert.equal(viewAt(t + 6000, config, { remaining: 88 }).view.name, 'CSKA');
 
@@ -471,4 +473,124 @@ test('a release is due only for what the savers are built from', () => {
     assert.ok(!inputs.includes(path), `${path} is the page's or the project's alone`);
   }
   assert.ok(inputs.includes(':(exclude)windows/MetroSign.ShellTest'), 'the Windows test is not part of the saver');
+});
+
+// ----- Service hours, time-of-day headways, brightness -----
+
+const moscow = (text) => Date.parse(`${text}+03:00`); // '2026-12-09T10:00:00' in Moscow → epoch ms
+const TOWARDS_NARODNOYE = HOURS['11']['Народное Ополчение'][0]; // from Мнёвники
+
+test('the first and last trains come from the metro\'s figures for the platform', () => {
+  assert.equal(TOWARDS_NARODNOYE, '05480105054101030549010305410104');
+  assert.equal(hoursFor(LINES, '11', 'Народное Ополчение'), TOWARDS_NARODNOYE, 'the sign hangs at the station before');
+  assert.equal(hoursFor(LINES, '11', 'Народное Ополчение', 'Хорошёвская'), HOURS['11']['Народное Ополчение'][1], 'or at the one after');
+  assert.equal(hoursFor(LINES, '1', 'Бульвар Рокоссовского'), HOURS['1']['Бульвар Рокоссовского'][1], 'a terminus is only reached from one side');
+  assert.equal(hoursFor(LINES, '17', 'Шелепиха'), USUAL_HOURS, 'no figures: the usual hours');
+  assert.equal(hoursFor(LINES, '11', 'Нет такой'), USUAL_HOURS);
+  for (const stations of Object.values(HOURS)) {
+    for (const pair of Object.values(stations)) for (const hours of pair) assert.ok(hours === null || /^(\d{8}){4}$/.test(hours), String(hours));
+  }
+});
+
+test('a service day runs from its first train to its last, past midnight', () => {
+  // Wednesday 9 December 2026, an odd date: 05:41 to 01:03; Thursday the 10th starts at 05:48.
+  const day = { first: moscow('2026-12-09T05:41:00') / 1000, last: moscow('2026-12-10T01:03:00') / 1000, next: moscow('2026-12-10T05:48:00') / 1000 };
+  for (const at of ['2026-12-09T03:00:00', '2026-12-09T10:00:00', '2026-12-10T00:30:00', '2026-12-10T02:59:59']) {
+    assert.deepEqual(serviceDay(moscow(at) / 1000, TOWARDS_NARODNOYE), day, at);
+  }
+  // Saturday the 12th, an even date: the weekend figures.
+  assert.equal(serviceDay(moscow('2026-12-12T12:00:00') / 1000, TOWARDS_NARODNOYE).first, moscow('2026-12-12T05:49:00') / 1000);
+  assert.equal(moscowTime(day.next), '05:48');
+  assert.equal(moscowTime(day.last), '01:03');
+});
+
+test('trains run closer together at rush hour than late in the evening', () => {
+  const at = (text) => headwayAt(moscow(text) / 1000);
+  assert.equal(at('2026-12-09T08:30:00'), 100);
+  assert.equal(at('2026-12-09T13:00:00'), 150);
+  assert.equal(at('2026-12-09T18:00:00'), 100);
+  assert.equal(at('2026-12-09T21:00:00'), 180);
+  assert.equal(at('2026-12-09T23:45:00'), 420);
+  assert.equal(at('2026-12-10T00:40:00'), 420);
+  assert.equal(at('2026-12-12T13:00:00'), 180, 'a Saturday afternoon');
+  assert.equal(at('2026-12-12T00:40:00'), 420, 'after midnight is still the day before');
+  const sim = new TrainSim({ headway: 'auto', dwell: 8, jitter: 0, random: () => 0.5 });
+  const t = moscow('2026-12-09T08:30:00');
+  const first = sim.remaining(t);
+  assert.equal(sim.remaining(t + (first + 8) * 1000), 100 - 8, 'the next train is a rush-hour headway behind');
+});
+
+test('after the last train the sign waits for the first, then counts down to it', () => {
+  const sim = new TrainSim({ headway: 180, dwell: 8, jitter: 0, random: () => 0.5, hours: TOWARDS_NARODNOYE });
+  const at = (text) => sim.state(moscow(text));
+  assert.equal(at('2026-12-10T01:00:00').remaining, 113, 'a train is still due before the last one');
+  assert.equal(at('2026-12-10T01:01:53').remaining, null, 'it is in');
+  assert.equal(at('2026-12-10T01:02:10').remaining, 50, 'the last train comes at its published time, 01:03');
+  assert.equal(at('2026-12-10T01:03:04').sinceArrival, 4000);
+  assert.deepEqual(at('2026-12-10T01:03:08'), { remaining: null, closed: '05:48' }, 'then nothing until the first train');
+  assert.deepEqual(at('2026-12-10T03:30:00'), { remaining: null, closed: '05:48' });
+  assert.deepEqual(at('2026-12-10T05:37:59'), { remaining: null, closed: '05:48' });
+  assert.equal(at('2026-12-10T05:38:00').remaining, 600, 'ten minutes before it, the countdown is back');
+  assert.equal(at('2026-12-10T05:47:59').remaining, 1);
+  assert.equal(at('2026-12-10T05:48:03').sinceArrival, 3000, 'the first train, on time');
+  assert.equal(at('2026-12-10T05:48:08').remaining, 172);
+
+  // Switched on in the small hours, or with no hours to follow.
+  const night = new TrainSim({ headway: 180, hours: TOWARDS_NARODNOYE });
+  assert.deepEqual(night.state(moscow('2026-12-10T04:00:00')), { remaining: null, closed: '05:48' });
+  const always = new TrainSim({ headway: 180 });
+  assert.ok(always.remaining(moscow('2026-12-10T04:00:00')) > 0);
+  // Changing the hours takes effect at once.
+  always.setHours(TOWARDS_NARODNOYE);
+  assert.equal(always.state(moscow('2026-12-10T04:00:01')).closed, '05:48');
+  night.setHours(null);
+  assert.ok(night.remaining(moscow('2026-12-10T04:00:01')) > 0);
+});
+
+test('a long gap is not replayed train by train', () => {
+  let calls = 0;
+  const sim = new TrainSim({ headway: 60, dwell: 8, jitter: 0, random: () => (calls++, 0.5) });
+  const t0 = moscow('2026-12-09T12:00:00');
+  sim.state(t0);
+  calls = 0;
+  const later = sim.state(t0 + 9 * 3600 * 1000); // the computer slept for nine hours
+  assert.ok(later.remaining > 0 && later.remaining <= 60);
+  assert.ok(calls < 50, `${calls} random numbers drawn`);
+});
+
+test('the screen for the hours with no trains shows when the first one is due', () => {
+  const closed = render({ remaining: null, closed: '05:48' });
+  const countdown = render({ remaining: 5 * 60 + 48 });
+  // The same big digits as a countdown of 05:48, under a different caption and units.
+  const band = (fb) => Array.from({ length: 31 * 2 + 3 }, (_, x) => Array.from({ length: 42 }, (_, y) => fb.get(7 + x, 5 + 43 + y)).join('')).join('|');
+  assert.equal(band(closed), band(countdown));
+  assert.notDeepEqual(closed.data, countdown.data);
+  assert.equal(describe(view({ remaining: null, closed: '05:48' })), 'Направление ЦСКА. Первый поезд в 05:48');
+  assert.equal(describe(view({ lang: 'en', name: 'CSKA', remaining: null, closed: '05:48' })), 'Destination CSKA. First train at 05:48');
+  assert.deepEqual(fixedState('closed'), { remaining: null, closed: '05:43' });
+  const config = { names: { ru: 'ЦСКА', en: 'CSKA' }, line: '11', languages: ['ru'], period: 6, timeZone: 'Europe/Moscow', arrival: 'message', cars: true };
+  assert.equal(viewAt(moscow('2026-12-10T04:00:00'), config, fixedState('closed')).view.closed, '05:43');
+});
+
+test('brightness dims every lit colour, and nothing else', () => {
+  assert.deepEqual(palette('#F2F6FF', '#2FB5D2', 1), palette('#F2F6FF', '#2FB5D2'));
+  const half = palette('#F2F6FF', '#2FB5D2', 0.5);
+  assert.deepEqual(half.slice(0, 3), [null, '#797b80', '#185b69']);
+  assert.equal(half.length, 7);
+  assert.deepEqual([brightnessFrom('50'), brightnessFrom(75), brightnessFrom(undefined), brightnessFrom('x'), brightnessFrom(3), brightnessFrom(400)], [0.5, 0.75, 1, 1, 0.1, 1]);
+  assert.deepEqual(BRIGHTNESS_LEVELS, [100, 75, 50, 30]);
+});
+
+test('the savers follow the hours, the time of day and the brightness too', () => {
+  const night = moscow('2026-12-10T03:30:00');
+  const frameAt = (ms) => saver.frame(ms, '10.12.2026', '03:30').data.slice();
+  saver.configure({ line: '11', station: 'Народное Ополчение' });
+  assert.deepEqual(frameAt(night), frameAt(night + 10 * 60_000), 'no trains: the screen stands still');
+  saver.configure({ line: '11', station: 'Народное Ополчение', fixed: 'closed' });
+  const closed = frameAt(night);
+  saver.configure({ line: '11', station: 'Народное Ополчение', hours: false });
+  assert.notDeepEqual(frameAt(night), closed, 'round the clock: a countdown');
+  assert.notDeepEqual(frameAt(night), frameAt(night + 10 * 60_000));
+  assert.equal(saver.configure({ brightness: 50 }).palette[1], '#797b80');
+  assert.equal(saver.configure({}).palette[1], saver.textColor);
 });

@@ -10,10 +10,12 @@ export const SLIDE_OUT_MS = 1300;
 
 /**
  * A frozen train state, for tests and screenshots: 'MM:SS' is a countdown stuck at that value
- * (with a fixed set of car loads), 'none' a train standing at the platform.
+ * (with a fixed set of car loads), 'none' a train standing at the platform, and 'closed' the
+ * hours with no trains, the first one due at 05:43.
  */
 export function fixedState(text) {
   if (text === 'none') return { remaining: null };
+  if (text === 'closed') return { remaining: null, closed: '05:43' };
   const [m, s] = String(text).split(':').map(Number);
   return { remaining: (m || 0) * 60 + (s || 0), cars: ['low', 'low', 'medium', 'mediumHigh', 'high', 'medium', 'low', 'low'] };
 }
@@ -37,7 +39,8 @@ export function trainOffset(state) {
  *         cars: show the car-load row under the countdown
  *         clock is optional: { date, time } to show instead of working it out from `now`, for
  *         hosts whose JavaScript engine cannot do time zones
- * state:  { remaining, cars } or { remaining: null, sinceArrival, untilDeparture } (see TrainSim.state)
+ * state:  { remaining, cars }, { remaining: null, sinceArrival, untilDeparture } or
+ *         { remaining: null, closed } (see TrainSim.state)
  * still:  keep the train strip at rest (reduced motion)
  * Returns { view, sliding }: the argument for drawScreen(), and whether the strip is moving or
  * about to, which calls for redrawing many times a second instead of once.
@@ -53,6 +56,7 @@ export function viewAt(now, config, state, still = false) {
     date: clock.date,
     time: clock.time,
     remaining: state.remaining,
+    closed: state.closed ?? null,
     arrival: config.arrival,
     trainOffset: animated ? trainOffset(state) : 0,
     cars: config.cars && state.remaining != null ? (state.cars ?? null) : null,

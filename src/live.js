@@ -4,8 +4,7 @@
 // The feed has no arrival times (README, "What the real feed gives"), so the countdown stays
 // simulated; when the proxy or the metro API is unavailable the car loads are simulated too.
 
-/** Lines that close on themselves, so the first and last stations in the list are neighbours. */
-const CIRCULAR = new Set(['5', '11', '14']);
+import { CIRCULAR } from './service.js';
 
 /**
  * Where a sign pointing towards `towards` hangs: the neighbouring station on the same line.

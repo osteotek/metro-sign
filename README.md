@@ -61,7 +61,15 @@ The choice is also remembered in the browser, so opening the page without a stat
 
 The tab's title is the station name and its icon is that line's badge, drawn by the same code as the badge on the sign.
 
-The same dialog has a **Settings** block: the time between trains, the languages on the sign, whether to show the "Поезд прибыл" message while a train is at the platform, and whether to show the car-load row. Changes apply at once and are remembered the same way as the station.
+The same dialog has a **Settings** block: the time between trains (by time of day, or fixed), the languages on the sign, the brightness, whether to follow the metro's first and last trains, whether to show the "Поезд прибыл" message while a train is at the platform, and whether to show the car-load row. Changes apply at once and are remembered the same way as the station.
+
+## Service hours and time of day
+
+The simulated trains keep the metro's hours. Each platform has the metro's own first and last train, for weekdays and weekends and for even and odd dates (`src/hours.js`, 574 of 588 platforms; the rest get 05:30 to 01:00). The last train of the day arrives at its published time. After it the sign shows "Первый поезд в" / "First train at" with that time, and ten minutes before the first train the countdown returns and runs down to it. All of this is in Moscow time, whatever the sign's clock is set to.
+
+Through the day, trains come as far apart as is usual at that hour: about a minute and a half at rush hour, two to three minutes in the daytime, five to seven late in the evening and on weekend mornings. Those intervals are typical figures chosen by hand, not data. Turn either off in Settings: pick a fixed interval, or untick "First and last trains" for trains round the clock.
+
+The first and last trains come from the metro app's station list, which only answers inside Russia: save it there and run `node tools/build-hours.mjs SCHEMA.json` to refresh `src/hours.js`.
 
 ## The car-load row
 
@@ -87,7 +95,7 @@ The same sign as a native screen saver. It has no web view (web views inside scr
 saver/build.sh --install
 ```
 
-That needs Node and Apple's command line tools (`xcode-select --install`), not Xcode. It builds `saver/build/MetroSign.saver` for Apple silicon and Intel and copies it to `~/Library/Screen Savers`. Then pick "Metro Sign" in System Settings → Wallpaper → Screen Saver; its Options button opens the settings: the line and station, for all displays or for one of them; the time between trains; the languages; and whether to show the arrival message and the car-load row. Arrivals are simulated, each display runs its own schedule, and the arrival screen is included.
+That needs Node and Apple's command line tools (`xcode-select --install`), not Xcode. It builds `saver/build/MetroSign.saver` for Apple silicon and Intel and copies it to `~/Library/Screen Savers`. Then pick "Metro Sign" in System Settings → Wallpaper → Screen Saver; its Options button opens the settings: the line and station, for all displays or for one of them; the time between trains; the languages; the brightness; and whether to follow the metro's first and last trains and to show the arrival message and the car-load row. Arrivals are simulated, each display runs its own schedule, and the arrival screen is included. The bundle has its own icon in Finder and its own picture in the Screen Saver list.
 
 The bundle is signed ad hoc, which is fine on the Mac that built it. For another Mac, build it there, or copy the bundle and allow it once under System Settings → Privacy & Security.
 
@@ -107,7 +115,7 @@ That needs Node and the .NET SDK (11 was used), and runs on macOS, Linux or Wind
 
 **Requirement on the PC: the .NET Desktop Runtime, version 11 or later, x64.** Windows does not include it. Install it once from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0) (under ".NET Desktop Runtime", the x64 installer), or directly: <https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe>. Without it the saver does not start; Windows shows a message offering to download the runtime instead.
 
-Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog opens the same settings as the Mac saver's: the station, for all displays or for one; the time between trains; the languages; the arrival message; and the car-load row. Windows will warn that the file is from an unknown publisher, because it is not signed.
+Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog opens the same settings as the Mac saver's: the station, for all displays or for one; the time between trains; the languages; the brightness; the metro's first and last trains; the arrival message; and the car-load row. Windows will warn that the file is from an unknown publisher, because it is not signed.
 
 **How it is checked.** It is built on a Mac, and every change is then run on a Windows machine by the release workflow (`windows/MetroSign.ShellTest`), which starts the packaged `MetroSign.scr` each way Windows does:
 
@@ -134,7 +142,7 @@ Every push to `main` that changes code is checked, and publishes new screen save
 
 ## Options
 
-`headway`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings. All of these work as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
+`headway`, `hours`, `brightness`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings. All of these work as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -142,7 +150,9 @@ Every push to `main` that changes code is checked, and publishes new screen save
 | `name_en` | `Narodnoye Opolcheniye` | Destination in English |
 | `line` | `11` | Text in the line badge |
 | `color` | `2FB5D2` | Badge colour, hex without `#` |
-| `headway` | `180` | Seconds between trains (each one varies by up to 10%) |
+| `headway` | `auto` | Seconds between trains (each one varies by up to 10%), or `auto` for the usual interval at each time of day |
+| `hours` | on | `0` runs trains round the clock instead of between the metro's first and last trains |
+| `brightness` | `100` | Brightness of the lit LEDs, in percent (10 to 100) |
 | `dwell` | `8` | Seconds a train stays at the platform |
 | `arrival` | `message` | What to show while it does: `message`, or `blank` as on the real sign |
 | `cars` | off | `1` shows the car-load row |
@@ -155,7 +165,7 @@ Every push to `main` that changes code is checked, and publishes new screen save
 | `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
 | `live` | off | `1` takes car loads from the metro API through `server.mjs`, and shows the car-load row |
 | `platform` | — | With `live`: the station the sign hangs at (Russian name), if not the default neighbour |
-| `fixed` | — | Freeze the countdown: `01:34`, or `none` for the arrival screen |
+| `fixed` | — | Freeze the sign: `01:34`, `none` for the arrival screen, or `closed` for the hours with no trains |
 | `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
 
 ## Layout
@@ -171,6 +181,8 @@ src/led-renderer.js      framebuffer → canvas dots and bloom
 src/layout.js            how many pixels each LED gets on a given screen
 src/screens.js           where everything goes on the matrix
 src/sim.js               train schedule, language alternation, clock
+src/service.js           first and last trains for a platform, intervals by time of day
+src/hours.js             the metro's first and last trains (generated by tools/build-hours.mjs)
 src/view.js              what is on screen at a given instant (shared with the screen saver)
 src/live.js              live car loads: polls the proxy
 src/picker.js            station chooser behind the hidden button
@@ -211,6 +223,7 @@ python3 tools/compare-grid.py /tmp/rendered.txt /tmp/sampled.txt
 
 The station list comes from the English Wikipedia page "List of Moscow Metro stations" (CC BY-SA 4.0), read on 8 December 2026; `python3 tools/build-stations.py` refreshes it. Badge colours are the metro's map colours, brightened where too dark to show as lit LEDs; only line 11's colour is taken from photos of the sign. The Central Diameters (D lines) are not included.
 
+- **Hours with no trains:** what the real sign shows after the last train is not known. The "Первый поезд в" screen is invented, laid out like the countdown. The first and last trains are the metro's figures; the intervals through the day are typical values, not data.
 - **Car-load row:** its place, size and slanted first segment follow two reference photos of other signs; the four colours and their meaning are my reading of them, and the loads shown are made up unless the live feed supplies them.
 
 Not built: the two-train layout for stations on the fork section, described in the city's announcement but not seen in any photo.

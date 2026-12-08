@@ -5,25 +5,51 @@
 // train appears. The two languages alternate as a hard cut on a second boundary.
 // (This page fills that pause with an arrival screen of its own; see screens.js.)
 
+import { headwayAt, moscowTime, serviceDay } from './service.js';
+
+// Before the first train of the day the sign says when it is due; this long before it, in
+// seconds, the usual countdown takes over.
+const FIRST_TRAIN_LEAD = 600;
+
 export class TrainSim {
   /**
-   * headway: seconds between trains; dwell: seconds a train stays at the platform;
-   * jitter: fraction by which each headway varies; random: () => [0, 1).
+   * headway: seconds between trains, or 'auto' for the usual figure at each time of day;
+   * dwell: seconds a train stays at the platform; jitter: fraction by which each headway varies;
+   * random: () => [0, 1);
+   * hours: the platform's first and last trains (see hours.js), or null for trains round the clock.
    */
-  constructor({ headway = 180, dwell = 8, jitter = 0.1, random = Math.random } = {}) {
-    this.headway = Math.max(dwell + 5, headway);
+  constructor({ headway = 180, dwell = 8, jitter = 0.1, random = Math.random, hours = null } = {}) {
     this.dwell = dwell;
+    this.headway = this.cleanHeadway(headway);
     this.jitter = jitter;
     this.random = random;
+    this.hours = hours;
     this.arrival = null; // epoch second at which the next (or current) train arrives
+    this.firstTrain = false; // that train is the first of its day
     this.cars = this.makeCars(); // how full each car of that train is
+  }
+
+  cleanHeadway(headway) {
+    return headway === 'auto' ? 'auto' : Math.max(this.dwell + 5, Number(headway) || 180);
+  }
+
+  /** Seconds between trains around the epoch second `at`. */
+  headwayAround(at) {
+    return this.headway === 'auto' ? headwayAt(at) : this.headway;
   }
 
   /** Changes the time between trains; a countdown longer than the new headway is cut to it. */
   setHeadway(headway, nowMs) {
-    this.headway = Math.max(this.dwell + 5, headway);
+    this.headway = this.cleanHeadway(headway);
     const now = Math.floor(nowMs / 1000);
-    if (this.arrival !== null && this.arrival - now > this.headway) this.arrival = now + this.headway;
+    const limit = this.headwayAround(now);
+    if (this.arrival !== null && !this.firstTrain && this.arrival - now > limit) this.arrival = now + limit;
+  }
+
+  /** Changes the platform's first and last trains (null: trains round the clock) and starts afresh. */
+  setHours(hours) {
+    this.hours = hours;
+    this.arrival = null;
   }
 
   /** A plausible train: eight cars around one level of crowding, the end cars a little emptier. */
@@ -38,11 +64,39 @@ export class TrainSim {
     });
   }
 
-  nextHeadway() {
-    return Math.round(this.headway * (1 + (this.random() * 2 - 1) * this.jitter));
+  nextHeadway(at) {
+    return Math.round(this.headwayAround(at) * (1 + (this.random() * 2 - 1) * this.jitter));
   }
 
-  /** Whole seconds until the next train, or null while a train is at the platform. */
+  /** Picks the next arrival from scratch, as if the sign had just been switched on at `now`. */
+  seed(now) {
+    const soon = now + Math.round(this.headwayAround(now) * (0.25 + this.random() * 0.75));
+    if (!this.hours) return this.setArrival(soon, false);
+    const day = serviceDay(now, this.hours);
+    if (now < day.first) return this.setArrival(day.first, true);
+    if (now >= day.last) return this.setArrival(day.next, true);
+    return this.setArrival(Math.min(soon, day.last), false);
+  }
+
+  /** Moves on from the train that has just left to the one after it. */
+  advance() {
+    const from = this.arrival;
+    const next = from + this.nextHeadway(from);
+    this.cars = this.makeCars(); // a new train
+    if (!this.hours) return this.setArrival(next, false);
+    const day = serviceDay(from, this.hours);
+    if (next <= day.last) return this.setArrival(next, false);
+    // The last train of the day comes at its published time; after it, the next day's first.
+    if (day.last - from >= 60) return this.setArrival(day.last, false);
+    return this.setArrival(day.next, true);
+  }
+
+  setArrival(arrival, firstTrain) {
+    this.arrival = arrival;
+    this.firstTrain = firstTrain;
+  }
+
+  /** Whole seconds until the next train, or null while a train is at the platform or none run. */
   remaining(nowMs) {
     return this.state(nowMs).remaining;
   }
@@ -50,16 +104,17 @@ export class TrainSim {
   /**
    * { remaining, cars } while counting down. While a train is at the platform remaining is null
    * and sinceArrival / untilDeparture give the milliseconds into and left of its stop.
+   * Between the last train and shortly before the first, remaining is null and closed is the
+   * first train's time, 'HH:MM'.
    * cars is how full each car of the train is: 'low' | 'medium' | 'mediumHigh' | 'high'.
    */
   state(nowMs) {
     const now = Math.floor(nowMs / 1000);
-    if (this.arrival === null) this.arrival = now + Math.round(this.headway * (0.25 + this.random() * 0.75));
-    while (now >= this.arrival + this.dwell) {
-      this.arrival += this.nextHeadway();
-      this.cars = this.makeCars(); // a new train
-    }
+    // Start afresh at the beginning, and after a long gap (the computer slept) rather than replay it.
+    if (this.arrival === null || now - this.arrival > 3600) this.seed(now);
+    while (now >= this.arrival + this.dwell) this.advance();
     const left = this.arrival - now;
+    if (this.firstTrain && left > FIRST_TRAIN_LEAD) return { remaining: null, closed: moscowTime(this.arrival) };
     if (left > 0) return { remaining: left, cars: this.cars };
     const sinceArrival = nowMs - this.arrival * 1000;
     return { remaining: null, sinceArrival, untilDeparture: this.dwell * 1000 - sinceArrival, cars: this.cars };

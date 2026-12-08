@@ -21,6 +21,8 @@ const string RegistryKey = @"Software\MetroSignSaver";
 const string Moment = "2026-12-03T19:11:42Z"; // the sign's clock during the run
 const string CarsBox = "Show how full the cars are";
 const string ArrivalBox = "Show “Train arrived”";
+const string HoursBox = "Follow the metro";
+const string Chosen = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Station=Сокольники";
 
 if (args.Length < 1)
 {
@@ -62,13 +64,15 @@ try
         Select(combos[2], Items(combos[2]).IndexOf("Сокольники"), "Сокольники");
         Select(combos[3], Items(combos[3]).IndexOf("5 minutes"), "5 minutes");
         Select(combos[4], Items(combos[4]).IndexOf("English"), "English");
+        Select(combos[5], Items(combos[5]).IndexOf("50%"), "50%");
         Click(dialog, CarsBox);
         Click(dialog, ArrivalBox);
+        Click(dialog, HoursBox);
         Thread.Sleep(500);
         using (var picture = Capture(RectOf(dialog))) picture.Save(Path.Combine(outDir, "settings.png"), ImageFormat.Png);
         Click(dialog, "OK");
         ExpectExit(process);
-        ExpectStored("Arrival=blank; Cars=1; Headway=300; Languages=en; Line=1; Station=Сокольники");
+        ExpectStored(Chosen);
     });
 
     Check("settings, opened with /c: shows what is stored, and Cancel keeps it", () =>
@@ -76,14 +80,14 @@ try
         using var process = Start("/c");
         var dialog = Dialog(process);
         var shown = string.Join("; ", Combos(dialog).Skip(1).Select(Selected));
-        Expect(shown.StartsWith("1 ·") && shown.EndsWith("; Сокольники; 5 minutes; English"), $"the dialog shows \"{shown}\"");
+        Expect(shown.StartsWith("1 ·") && shown.EndsWith("; Сокольники; 5 minutes; English; 50%"), $"the dialog shows \"{shown}\"");
         Click(dialog, CarsBox);
         Click(dialog, "Cancel");
         ExpectExit(process);
-        ExpectStored("Arrival=blank; Cars=1; Headway=300; Languages=en; Line=1; Station=Сокольники");
+        ExpectStored(Chosen);
     });
 
-    Check("full screen with those settings: that station with the car row, leaves on a mouse movement", () =>
+    Check("full screen with those settings: that station, dimmed, with the car row; leaves on a mouse movement", () =>
     {
         using var usual = Reference(new SaverOptions(), "01:34", screen.Size);
         using var chosen = Reference(SaverOptions.Read(Stored(), 1), "01:34", screen.Size);
@@ -226,11 +230,11 @@ IntPtr Dialog(Process process)
     return dialog;
 }
 
-/// <summary>The dialog's lists, top to bottom: display, line, station, time between trains, languages.</summary>
+/// <summary>The dialog's lists, top to bottom: display, line, station, time between trains, languages, brightness.</summary>
 List<IntPtr> Combos(IntPtr dialog)
 {
     var combos = Children(dialog).Where(c => ClassOf(c).Contains("COMBOBOX", StringComparison.OrdinalIgnoreCase)).OrderBy(c => RectOf(c).Top).ToList();
-    Expect(combos.Count == 5, $"the dialog has {combos.Count} lists, not 5");
+    Expect(combos.Count == 6, $"the dialog has {combos.Count} lists, not 6");
     return combos;
 }
 

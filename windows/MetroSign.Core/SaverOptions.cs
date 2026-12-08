@@ -5,8 +5,12 @@ public sealed record SaverOptions
 {
     public string? Line { get; init; }
     public string? Station { get; init; }
-    /// <summary>Seconds between trains.</summary>
-    public int Headway { get; init; } = 180;
+    /// <summary>Seconds between trains; 0 for the usual figure at each time of day.</summary>
+    public int Headway { get; init; }
+    /// <summary>Follow the metro's first and last trains for the platform; off, trains run round the clock.</summary>
+    public bool Hours { get; init; } = true;
+    /// <summary>Brightness of the lit LEDs, in percent.</summary>
+    public int Brightness { get; init; } = 100;
     /// <summary>"ru,en", "ru" or "en".</summary>
     public string Languages { get; init; } = "ru,en";
     /// <summary>Show "Train arrived" while a train is at the platform; off blanks the digits, as on the real sign.</summary>
@@ -15,7 +19,9 @@ public sealed record SaverOptions
     public bool Cars { get; init; }
 
     public static readonly (string Title, int Seconds)[] Headways =
-        [("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)];
+        [("By time of day", 0), ("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)];
+
+    public static readonly int[] BrightnessLevels = [100, 75, 50, 30];
 
     public static readonly (string Title, string Value)[] LanguageChoices =
         [("Russian and English", "ru,en"), ("Russian", "ru"), ("English", "en")];
@@ -37,7 +43,9 @@ public sealed record SaverOptions
         {
             Line = line,
             Station = station,
-            Headway = stored.TryGetValue("Headway", out var headway) && int.TryParse(headway, out var seconds) && seconds > 0 ? seconds : 180,
+            Headway = stored.TryGetValue("Headway", out var headway) && int.TryParse(headway, out var seconds) && seconds > 0 ? seconds : 0,
+            Hours = !(stored.TryGetValue("Hours", out var hours) && hours == "0"),
+            Brightness = stored.TryGetValue("Brightness", out var brightness) && int.TryParse(brightness, out var percent) && percent is >= 10 and <= 100 ? percent : 100,
             Languages = stored.TryGetValue("Languages", out var languages) && LanguageChoices.Any(c => c.Value == languages) ? languages : "ru,en",
             ArrivalMessage = !(stored.TryGetValue("Arrival", out var arrival) && arrival == "blank"),
             Cars = stored.TryGetValue("Cars", out var cars) && cars == "1",
@@ -53,6 +61,8 @@ public sealed record SaverOptions
         var stored = new Dictionary<string, string>
         {
             ["Headway"] = Headway.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["Hours"] = Hours ? "1" : "0",
+            ["Brightness"] = Brightness.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["Languages"] = Languages,
             ["Arrival"] = ArrivalMessage ? "message" : "blank",
             ["Cars"] = Cars ? "1" : "0",

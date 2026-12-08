@@ -3,7 +3,8 @@
 // (JavaScriptCore on macOS, Jint on Windows), so no browser APIs.
 
 import { Framebuffer } from '../src/framebuffer.js';
-import { drawScreen, palette as paletteFor, PANEL, STRINGS } from '../src/screens.js';
+import { brightnessFrom, drawScreen, palette as paletteFor, PANEL, STRINGS } from '../src/screens.js';
+import { hoursFor } from '../src/service.js';
 import { TrainSim } from '../src/sim.js';
 import { fixedState, viewAt } from '../src/view.js';
 import { LINES } from '../src/stations.js';
@@ -30,11 +31,16 @@ export function lines() {
  * Chooses what the sign shows. Unknown lines or stations fall back to the default.
  * options: {
  *   line, station,
- *   headway: seconds between trains (default 180), dwell: seconds at the platform (8),
+ *   headway: seconds between trains, or 'auto' (default) for the usual figure at each time of day,
+ *   dwell: seconds at the platform (8),
+ *   hours: false for trains round the clock; otherwise the sign follows the metro's first and
+ *          last trains for the platform,
+ *   brightness: of the lit LEDs, in percent (default 100),
  *   languages: 'ru,en' (default) | 'ru' | 'en',
  *   arrival: 'message' (default) | 'blank', as on the real sign,
  *   cars: true to show the car-load row,
- *   fixed: freezes the countdown for testing: 'MM:SS', or 'none' for the arrival screen
+ *   fixed: freezes the sign for testing: 'MM:SS', 'none' for the arrival screen, or 'closed'
+ *          for the hours with no trains
  * }
  * Returns { line, station, color, palette }: what was chosen, and the colour of every palette
  * index in the frames ('' for index 0, off).
@@ -56,10 +62,15 @@ export function configure(options = {}) {
     arrival: options.arrival === 'blank' ? 'blank' : 'message',
     cars: options.cars === true || options.cars === 'true' || options.cars === 1,
   };
-  sim = new TrainSim({ headway: Number(options.headway) || 180, dwell: Number(options.dwell) || 8 });
-  const frozen = typeof options.fixed === 'string' && (options.fixed === 'none' || options.fixed.includes(':'));
+  const everyHour = options.hours === false || options.hours === 'false' || options.hours === 0;
+  sim = new TrainSim({
+    headway: Number(options.headway) > 0 ? Number(options.headway) : 'auto',
+    dwell: Number(options.dwell) || 8,
+    hours: everyHour ? null : hoursFor(LINES, line.id, station[0]),
+  });
+  const frozen = typeof options.fixed === 'string' && (options.fixed === 'none' || options.fixed === 'closed' || options.fixed.includes(':'));
   fixed = frozen ? fixedState(options.fixed) : null;
-  const colors = paletteFor(textColor, config.lineColor).map((c) => c ?? '');
+  const colors = paletteFor(textColor, config.lineColor, brightnessFrom(options.brightness)).map((c) => c ?? '');
   return { line: config.line, station: config.names.ru, color: config.lineColor, palette: colors };
 }
 

@@ -3,7 +3,8 @@
 //
 //   dotnet run --project windows/MetroSign.Render -c Release -- OUT.png [WIDTH HEIGHT [FIXED [TIME]]]
 //
-// FIXED freezes the countdown ("02:48", "none" for the arrival screen, "run" to leave it running);
+// FIXED freezes the sign ("02:48", "none" for the arrival screen, "closed" for the hours with no
+// trains, "run" to leave it running);
 // TIME is the moment shown, e.g. 2026-12-03T19:11:42Z. With SOAK=N in the environment it then
 // steps N thirtieths of a second and reports timings. SETTINGS holds stored settings as
 // "Name=value;Name=value" (the names the saver keeps in the registry) and DISPLAY the display

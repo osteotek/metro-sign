@@ -151,7 +151,10 @@ final class MetroSignView: ScreenSaverView {
         let chosenStation = station(forDisplay: displayNumber)
         if let line = chosenStation.line { options["line"] = line }
         if let station = chosenStation.station { options["station"] = station }
+        // No headway, or 0: trains as far apart as is usual at each time of day.
         if let headway = setting("headway") as? NSNumber, headway.intValue > 0 { options["headway"] = headway.intValue }
+        if let hours = setting("hours") as? NSNumber { options["hours"] = hours.boolValue }
+        if let brightness = setting("brightness") as? NSNumber { options["brightness"] = brightness.intValue }
         if let languages = setting("languages") as? String { options["languages"] = languages }
         if let arrival = setting("arrival") as? String { options["arrival"] = arrival }
         if let cars = setting("cars") as? NSNumber { options["cars"] = cars.boolValue }
@@ -520,6 +523,8 @@ final class MetroSignView: ScreenSaverView {
     private var stationPopup: NSPopUpButton?
     private var headwayPopup: NSPopUpButton?
     private var languagesPopup: NSPopUpButton?
+    private var brightnessPopup: NSPopUpButton?
+    private var hoursCheck: NSButton?
     private var arrivalCheck: NSButton?
     private var carsCheck: NSButton?
     private var lineList: [(id: String, name: String, stations: [String])] = []
@@ -527,7 +532,8 @@ final class MetroSignView: ScreenSaverView {
     private var shownDisplay = 0
 
     private static let headways: [(title: String, seconds: Int)] =
-        [("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)]
+        [("By time of day", 0), ("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)]
+    private static let brightnessLevels = [100, 75, 50, 30]
     private static let languageChoices: [(title: String, value: String)] =
         [("Russian and English", "ru,en"), ("Russian", "ru"), ("English", "en")]
 
@@ -549,8 +555,8 @@ final class MetroSignView: ScreenSaverView {
             }
         }
 
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 318), styleMask: [.titled], backing: .buffered, defer: false)
-        var y: CGFloat = 276
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 382), styleMask: [.titled], backing: .buffered, defer: false)
+        var y: CGFloat = 340
         func row(_ title: String, _ control: NSView) {
             let label = NSTextField(labelWithString: title)
             label.alignment = .right
@@ -573,6 +579,8 @@ final class MetroSignView: ScreenSaverView {
         let stations = popup([], #selector(stationChanged))
         let headway = popup(Self.headways.map(\.title), nil)
         let languages = popup(Self.languageChoices.map(\.title), nil)
+        let brightness = popup(Self.brightnessLevels.map { "\($0)%" }, nil)
+        let hours = NSButton(checkboxWithTitle: "Follow the metro’s first and last trains", target: nil, action: nil)
         let arrival = NSButton(checkboxWithTitle: "Show “Train arrived” while a train is at the platform", target: nil, action: nil)
         let cars = NSButton(checkboxWithTitle: "Show how full the cars are", target: nil, action: nil)
         row("Display:", display)
@@ -580,7 +588,8 @@ final class MetroSignView: ScreenSaverView {
         row("Station:", stations)
         row("Train every:", headway)
         row("Languages:", languages)
-        for box in [arrival, cars] {
+        row("Brightness:", brightness)
+        for box in [hours, arrival, cars] {
             box.frame = NSRect(x: 134, y: y + 4, width: 306, height: 20)
             window.contentView?.addSubview(box)
             y -= 28
@@ -599,13 +608,18 @@ final class MetroSignView: ScreenSaverView {
         stationPopup = stations
         headwayPopup = headway
         languagesPopup = languages
+        brightnessPopup = brightness
+        hoursCheck = hours
         arrivalCheck = arrival
         carsCheck = cars
         display.isEnabled = displays > 1            // one display: there is only "all"
         shownDisplay = 0
         showStation(forDisplay: 0)
-        let seconds = (setting("headway") as? NSNumber)?.intValue ?? 180
-        headway.selectItem(at: Self.headways.firstIndex { $0.seconds == seconds } ?? 2)
+        let seconds = (setting("headway") as? NSNumber)?.intValue ?? 0
+        headway.selectItem(at: Self.headways.firstIndex { $0.seconds == seconds } ?? 0)
+        let percent = (setting("brightness") as? NSNumber)?.intValue ?? 100
+        brightness.selectItem(at: Self.brightnessLevels.firstIndex(of: percent) ?? 0)
+        hours.state = (setting("hours") as? NSNumber)?.boolValue == false ? .off : .on
         let language = setting("languages") as? String ?? "ru,en"
         languages.selectItem(at: Self.languageChoices.firstIndex { $0.value == language } ?? 0)
         arrival.state = (setting("arrival") as? String) == "blank" ? .off : .on
@@ -673,6 +687,10 @@ final class MetroSignView: ScreenSaverView {
             if let languagesPopup, Self.languageChoices.indices.contains(languagesPopup.indexOfSelectedItem) {
                 defaults.set(Self.languageChoices[languagesPopup.indexOfSelectedItem].value, forKey: "languages")
             }
+            if let brightnessPopup, Self.brightnessLevels.indices.contains(brightnessPopup.indexOfSelectedItem) {
+                defaults.set(Self.brightnessLevels[brightnessPopup.indexOfSelectedItem], forKey: "brightness")
+            }
+            defaults.set(hoursCheck?.state != .off, forKey: "hours")
             defaults.set(arrivalCheck?.state == .off ? "blank" : "message", forKey: "arrival")
             defaults.set(carsCheck?.state != .off, forKey: "cars")
             defaults.synchronize()

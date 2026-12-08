@@ -2,7 +2,8 @@ namespace MetroSign;
 
 /// <summary>
 /// The saver's settings: the station for every display or for one of them, the time between
-/// trains, the languages, and whether to show the arrival message and the car-load row.
+/// trains, the languages, the brightness, and whether to follow the metro's hours and to show the
+/// arrival message and the car-load row.
 /// </summary>
 internal sealed class SettingsForm : Form
 {
@@ -11,8 +12,10 @@ internal sealed class SettingsForm : Form
     private readonly ComboBox _station = Combo(90);
     private readonly ComboBox _headway = Combo(126);
     private readonly ComboBox _languages = Combo(162);
-    private readonly CheckBox _arrival = new() { Text = "Show “Train arrived” while a train is at the platform", Left = 124, Top = 198, Width = 330 };
-    private readonly CheckBox _cars = new() { Text = "Show how full the cars are", Left = 124, Top = 224, Width = 330 };
+    private readonly ComboBox _brightness = Combo(198);
+    private readonly CheckBox _hours = new() { Text = "Follow the metro’s first and last trains", Left = 124, Top = 234, Width = 330 };
+    private readonly CheckBox _arrival = new() { Text = "Show “Train arrived” while a train is at the platform", Left = 124, Top = 260, Width = 330 };
+    private readonly CheckBox _cars = new() { Text = "Show how full the cars are", Left = 124, Top = 286, Width = 330 };
 
     private IReadOnlyList<(string Id, string Name, string[] Stations)> _lines = [];
     // The station chosen for each display; 0 stands for "all displays".
@@ -31,18 +34,19 @@ internal sealed class SettingsForm : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(474, 306);
+        ClientSize = new Size(474, 368);
 
         Label Caption(string text, int top) => new() { Text = text, Left = 14, Top = top, Width = 104, TextAlign = ContentAlignment.MiddleRight };
-        var ok = new Button { Text = "OK", Left = 284, Top = 262, Width = 80, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", Left = 374, Top = 262, Width = 80, DialogResult = DialogResult.Cancel };
+        var ok = new Button { Text = "OK", Left = 284, Top = 324, Width = 80, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", Left = 374, Top = 324, Width = 80, DialogResult = DialogResult.Cancel };
         Controls.AddRange([
             Caption("Display:", 18), _display,
             Caption("Line:", 54), _line,
             Caption("Station:", 90), _station,
             Caption("Train every:", 126), _headway,
             Caption("Languages:", 162), _languages,
-            _arrival, _cars, ok, cancel,
+            Caption("Brightness:", 198), _brightness,
+            _hours, _arrival, _cars, ok, cancel,
         ]);
         AcceptButton = ok;
         CancelButton = cancel;
@@ -79,8 +83,10 @@ internal sealed class SettingsForm : Form
             foreach (var line in _lines) _line.Items.Add($"{line.Id} · {line.Name}");
             foreach (var (title, _) in SaverOptions.Headways) _headway.Items.Add(title);
             foreach (var (title, _) in SaverOptions.LanguageChoices) _languages.Items.Add(title);
-            var headway = Array.FindIndex(SaverOptions.Headways, h => h.Seconds == shared.Headway);
-            _headway.SelectedIndex = headway < 0 ? 2 : headway;
+            foreach (var percent in SaverOptions.BrightnessLevels) _brightness.Items.Add($"{percent}%");
+            _headway.SelectedIndex = Math.Max(0, Array.FindIndex(SaverOptions.Headways, h => h.Seconds == shared.Headway));
+            _brightness.SelectedIndex = Math.Max(0, Array.IndexOf(SaverOptions.BrightnessLevels, shared.Brightness));
+            _hours.Checked = shared.Hours;
             _languages.SelectedIndex = Math.Max(0, Array.FindIndex(SaverOptions.LanguageChoices, c => c.Value == shared.Languages));
             _arrival.Checked = shared.ArrivalMessage;
             _cars.Checked = shared.Cars;
@@ -144,6 +150,8 @@ internal sealed class SettingsForm : Form
                 Station = _choices[0].Station,
                 Headway = SaverOptions.Headways[Math.Max(0, _headway.SelectedIndex)].Seconds,
                 Languages = SaverOptions.LanguageChoices[Math.Max(0, _languages.SelectedIndex)].Value,
+                Brightness = SaverOptions.BrightnessLevels[Math.Max(0, _brightness.SelectedIndex)],
+                Hours = _hours.Checked,
                 ArrivalMessage = _arrival.Checked,
                 Cars = _cars.Checked,
             };

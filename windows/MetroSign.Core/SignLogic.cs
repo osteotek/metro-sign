@@ -40,7 +40,7 @@ public sealed class SignLogic
 
     /// <summary>
     /// Applies the settings. Unknown lines or stations fall back to the default.
-    /// <paramref name="fixedCountdown"/> freezes the countdown for testing: "MM:SS", or "none" for
+    /// <paramref name="fixedCountdown"/> freezes the sign for testing: "MM:SS", "closed", or "none" for
     /// the arrival screen.
     /// </summary>
     public void Configure(SaverOptions options, string? fixedCountdown = null)
@@ -48,12 +48,14 @@ public sealed class SignLogic
         _engine.SetValue("__line", options.Line ?? "");
         _engine.SetValue("__station", options.Station ?? "");
         _engine.SetValue("__headway", options.Headway);
+        _engine.SetValue("__hours", options.Hours);
+        _engine.SetValue("__brightness", options.Brightness);
         _engine.SetValue("__languages", options.Languages);
         _engine.SetValue("__arrival", options.ArrivalMessage ? "message" : "blank");
         _engine.SetValue("__cars", options.Cars);
         _engine.SetValue("__fixed", fixedCountdown ?? "");
         var chosen = _engine.Evaluate(
-            "MetroSign.configure({ line: __line, station: __station, headway: __headway, languages: __languages, " +
+            "MetroSign.configure({ line: __line, station: __station, headway: __headway, hours: __hours, brightness: __brightness, languages: __languages, " +
             "arrival: __arrival, cars: __cars, fixed: __fixed || undefined })").AsObject();
         Line = chosen.Get("line").AsString();
         Station = chosen.Get("station").AsString();

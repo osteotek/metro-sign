@@ -2,8 +2,10 @@ import { Framebuffer } from './framebuffer.js';
 import { LedRenderer } from './led-renderer.js';
 import { ledPitch } from './layout.js';
 import { badgeIconURL } from './favicon.js';
-import { describe, drawScreen, palette, PANEL, STRINGS } from './screens.js';
+import { brightnessFrom, describe, drawScreen, palette, PANEL, STRINGS } from './screens.js';
+import { hoursFor } from './service.js';
 import { TrainSim } from './sim.js';
+import { LINES } from './stations.js';
 import { fixedState, viewAt } from './view.js';
 
 const TINTS = {
@@ -28,6 +30,12 @@ function storedStation() {
   return saved && typeof saved.name === 'string' && typeof saved.line === 'string' ? saved : null;
 }
 
+/** 'auto', a number of seconds, or null for anything else. */
+function headwayFrom(value) {
+  if (value === 'auto') return 'auto';
+  return Number(value) > 0 ? Number(value) : null;
+}
+
 function readConfig() {
   const q = new URLSearchParams(location.search);
   // A station in the address wins; otherwise the remembered one; otherwise Народное Ополчение.
@@ -47,7 +55,11 @@ function readConfig() {
     },
     line: q.get('line') ?? saved?.line ?? '11',
     lineColor: /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : '#2FB5D2',
-    headway: num('headway', Number(settings.headway) > 0 ? Number(settings.headway) : 180),
+    // Seconds between trains, or 'auto' for the usual figure at each time of day.
+    headway: headwayFrom(q.get('headway')) ?? headwayFrom(settings.headway) ?? 'auto',
+    // Follow the metro's first and last trains for this platform; off, trains run round the clock.
+    hours: q.has('hours') ? q.get('hours') !== '0' : settings.hours !== false,
+    brightness: brightnessFrom(q.get('brightness') ?? settings.brightness), // of the lit LEDs, 0–1
     dwell: num('dwell', 8),
     languages: languages.length ? languages : ['ru', 'en'],
     period: Math.max(1, num('period', 6)),
@@ -64,7 +76,7 @@ function readConfig() {
     // Turn the sign a quarter turn to fill an upright phone: '1' always, '0' never, otherwise automatic.
     rotate: q.get('rotate') === '1' ? true : q.get('rotate') === '0' ? false : null,
     platform: q.get('platform'),
-    // Testing aids: ?fixed=01:34 or ?fixed=none freezes the countdown, ?at=2023-03-04T17:06 the clock.
+    // Testing aids: ?fixed=01:34, ?fixed=none or ?fixed=closed freezes the sign's state, ?at=2023-03-04T17:06 the clock.
     fixed: q.get('fixed'),
     at: q.get('at'),
   };
@@ -73,6 +85,15 @@ function readConfig() {
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const config = readConfig();
+
+function signPalette() {
+  return palette(config.tint, config.lineColor, config.brightness);
+}
+
+/** The platform's first and last trains, or null when the sign is not to follow them. */
+function serviceHours() {
+  return config.hours ? hoursFor(LINES, config.line, config.names.ru, config.platform) : null;
+}
 const sign = document.getElementById('sign');
 const scene = document.querySelector('.scene');
 const uprightTouchScreen = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
@@ -80,10 +101,10 @@ const fb = new Framebuffer(PANEL.width, PANEL.height);
 const renderer = new LedRenderer(document.getElementById('leds'), document.getElementById('bloom'), {
   cols: PANEL.width,
   rows: PANEL.height,
-  palette: palette(config.tint, config.lineColor),
+  palette: signPalette(),
   seams: config.seams,
 });
-const sim = new TrainSim({ headway: config.headway, dwell: config.dwell });
+const sim = new TrainSim({ headway: config.headway, dwell: config.dwell, hours: serviceHours() });
 const frozenAt = config.at ? Date.parse(config.at) : NaN;
 const pickerDialog = document.getElementById('picker');
 const feedStatus = document.getElementById('feed-status');
@@ -256,7 +277,8 @@ function applyStation({ name, nameEn, line, color }) {
   config.lineColor = color;
   config.platform = null; // it named a neighbour of the previous station
   updateTitle();
-  renderer.setPalette(palette(config.tint, config.lineColor));
+  renderer.setPalette(signPalette());
+  sim.setHours(serviceHours());
   render();
   startFeed();
   // Keep the choice in the address so a reload or a bookmark comes back to it.
@@ -280,14 +302,20 @@ const settingControls = {
   lang: document.getElementById('set-lang'),
   arrival: document.getElementById('set-arrival'),
   cars: document.getElementById('set-cars'),
+  hours: document.getElementById('set-hours'),
+  brightness: document.getElementById('set-brightness'),
 };
 
 function showSettings() {
-  const { headway, lang, arrival, cars } = settingControls;
-  if (![...headway.options].some((o) => Number(o.value) === config.headway)) {
-    headway.add(new Option(`${config.headway} с`, String(config.headway))); // a value set in the address
-  }
-  headway.value = String(config.headway);
+  const { headway, lang, arrival, cars, hours, brightness } = settingControls;
+  // A value set in the address that is not in a list is added to it.
+  const offer = (select, value, label) => {
+    if (![...select.options].some((o) => o.value === value)) select.add(new Option(label, value));
+    select.value = value;
+  };
+  offer(headway, String(config.headway), `${config.headway} с`);
+  offer(brightness, String(Math.round(config.brightness * 100)), `${Math.round(config.brightness * 100)}%`);
+  hours.checked = config.hours;
   lang.value = config.languages.join(',');
   if (lang.selectedIndex < 0) lang.value = 'ru,en';
   arrival.checked = config.arrival === 'message';
@@ -295,20 +323,30 @@ function showSettings() {
 }
 
 function applySettings() {
-  const { headway, lang, arrival, cars } = settingControls;
-  config.headway = Number(headway.value) || 180;
+  const { headway, lang, arrival, cars, hours, brightness } = settingControls;
+  config.headway = headwayFrom(headway.value) ?? 'auto';
   config.languages = lang.value.split(',');
   config.arrival = arrival.checked ? 'message' : 'blank';
   config.cars = cars.checked;
+  if (config.hours !== hours.checked) {
+    config.hours = hours.checked;
+    sim.setHours(serviceHours());
+  }
+  if (brightnessFrom(brightness.value) !== config.brightness) {
+    config.brightness = brightnessFrom(brightness.value);
+    renderer.setPalette(signPalette());
+  }
   sim.setHeadway(config.headway, Date.now());
   updateTitle(); // the title follows the first language
   tick();
-  const saved = { headway: config.headway, lang: lang.value, arrival: config.arrival, cars: config.cars };
+  const saved = { headway: config.headway, lang: lang.value, arrival: config.arrival, cars: config.cars, hours: config.hours, brightness: Math.round(config.brightness * 100) };
   const url = new URL(location.href);
   url.searchParams.set('headway', String(saved.headway));
   url.searchParams.set('lang', saved.lang);
   url.searchParams.set('arrival', saved.arrival);
   url.searchParams.set('cars', saved.cars ? '1' : '0');
+  url.searchParams.set('hours', saved.hours ? '1' : '0');
+  url.searchParams.set('brightness', String(saved.brightness));
   history.replaceState(null, '', url);
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));

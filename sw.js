@@ -4,7 +4,7 @@
 // copy kept here is only a fallback for when the network fails. Everything the page can ask
 // for is fetched up front, including the parts it only loads on demand (the station chooser).
 
-const CACHE = 'metro-sign-v1';
+const CACHE = 'metro-sign-v2';
 
 // Every file the page uses. tests/sign.test.mjs checks this list against the repository.
 const FILES = [
@@ -23,6 +23,7 @@ const FILES = [
   'src/fonts/name.js',
   'src/fonts/small.js',
   'src/framebuffer.js',
+  'src/hours.js',
   'src/layout.js',
   'src/led-renderer.js',
   'src/line-colors.js',
@@ -30,6 +31,7 @@ const FILES = [
   'src/main.js',
   'src/picker.js',
   'src/screens.js',
+  'src/service.js',
   'src/sim.js',
   'src/stations.js',
   'src/view.js',

@@ -60,7 +60,7 @@ print(ok ? "wrote \(args[2]) (\(Int(width * scale)) × \(Int(height * scale)) px
 // The options sheet: built, with a line menu and a station menu.
 if let sheet = view.configureSheet, let content = sheet.contentView {
     let menus = content.subviews.compactMap { $0 as? NSPopUpButton }
-    let boxes = content.subviews.compactMap { $0 as? NSButton }.filter { $0.title.hasPrefix("Show") }
+    let boxes = content.subviews.compactMap { $0 as? NSButton }.filter { $0.title.hasPrefix("Show") || $0.title.hasPrefix("Follow") }
     print("options sheet: \(menus.map { "\($0.numberOfItems): \($0.titleOfSelectedItem ?? "")" }.joined(separator: " | ")) | checkboxes \(boxes.map { $0.state == .on ? "on" : "off" }.joined(separator: ","))")
 }
 

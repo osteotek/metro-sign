@@ -101,7 +101,7 @@ internal static class Program
 /// </summary>
 internal static class TestHooks
 {
-    /// <summary>METROSIGN_FIXED: the countdown to show, "MM:SS", or "none" for the arrival screen.</summary>
+    /// <summary>METROSIGN_FIXED: the countdown to show, "MM:SS"; "none" for the arrival screen; "closed" for the hours with no trains.</summary>
     public static readonly string? Countdown =
         Environment.GetEnvironmentVariable("METROSIGN_FIXED") is { Length: > 0 } countdown ? countdown : null;
 

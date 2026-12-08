@@ -16,9 +16,26 @@ export const COLOR = { off: 0, text: 1, line: 2, low: 3, medium: 4, mediumHigh: 
 const LOAD_INDEX = { low: COLOR.low, medium: COLOR.medium, mediumhigh: COLOR.mediumHigh, high: COLOR.high };
 export const loadColor = (level) => LOAD_INDEX[String(level).toLowerCase()] ?? COLOR.low;
 
-/** The CSS colour of every palette index, given the text and line colours (index 0 is off). */
-export function palette(text, line) {
-  return [null, text, line, '#22D07A', '#FFD21E', '#FF8A1E', '#FF4136'];
+/** A '#RRGGBB' colour at a fraction of its brightness. */
+function dim(color, brightness) {
+  if (brightness >= 1) return color;
+  const channel = (i) => Math.round(parseInt(color.slice(i, i + 2), 16) * brightness).toString(16).padStart(2, '0');
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+/** The sign's brightness settings, in percent, and the fraction for whatever was asked for. */
+export const BRIGHTNESS_LEVELS = [100, 75, 50, 30];
+export function brightnessFrom(percent) {
+  const value = Number(percent);
+  return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(10, value)) / 100 : 1;
+}
+
+/**
+ * The CSS colour ('#RRGGBB') of every palette index, given the text and line colours (index 0
+ * is off). brightness, 0–1, dims the lit LEDs, and with them their glow.
+ */
+export function palette(text, line, brightness = 1) {
+  return [null, ...[text, line, '#22D07A', '#FFD21E', '#FF8A1E', '#FF4136'].map((color) => dim(color, brightness))];
 }
 export const BADGE_SIZE = 21; // the line badge is a disc this many LEDs across
 
@@ -44,8 +61,8 @@ const LAYOUT = {
 };
 
 export const STRINGS = {
-  ru: { label: 'Направление', arrives: 'Поезд прибывает через', min: 'мин', sec: 'сек', arrived: 'Поезд прибыл' },
-  en: { label: 'Destination', arrives: 'Train arrives in', min: 'min', sec: 'sec', arrived: 'Train arrived' },
+  ru: { label: 'Направление', arrives: 'Поезд прибывает через', min: 'мин', sec: 'сек', arrived: 'Поезд прибыл', first: 'Первый поезд в', hour: 'ч' },
+  en: { label: 'Destination', arrives: 'Train arrives in', min: 'min', sec: 'sec', arrived: 'Train arrived', first: 'First train at', hour: 'h' },
 };
 
 /** How far off screen the train strip starts and ends its slide, in LED columns. */
@@ -124,6 +141,7 @@ function drawTrain(fb, { y, height, gap }, colors, offset = 0) {
  *   line: text inside the line badge, e.g. '11',
  *   date: 'dd.MM.yyyy', time: 'HH:mm',
  *   remaining: whole seconds until the train arrives, or null while it is at the platform,
+ *   closed: 'HH:MM' of the day's first train while none are running (remaining is null too),
  *   arrival: what to show at the platform: 'message' (default) or 'blank' as on the real sign,
  *   trainOffset: columns the train strip is away from its resting place (default 0),
  *   cars: how full each car of the coming train is ('low' | 'medium' | 'mediumHigh' | 'high'),
@@ -143,6 +161,19 @@ export function drawScreen(fb, view) {
   const name = fitName(view.name, nameFont, CONTENT_WIDTH - L.name.x);
   drawClipped(fb, nameFont, name, X + L.name.x, Y + L.name.y, COLOR.text, X + CONTENT_WIDTH);
 
+  const unitY = Y + L.unitBaseline - (nameFont.capHeight - 1);
+  if (view.closed) {
+    // No trains at this hour (not on the real sign, as far as is known): when the first one is
+    // due, laid out like the countdown, with hours and minutes where minutes and seconds go.
+    const [hours, minutes] = view.closed.split(':');
+    fb.drawText(bold, s.first, X + L.arrives.x, Y + L.arrives.y, COLOR.text);
+    fb.drawText(digits, hours, X + L.minutes.x, Y + L.digits.y, COLOR.text);
+    fb.drawText(nameFont, s.hour, X + L.minutes.unit, unitY, COLOR.text);
+    fb.drawText(digits, minutes, X + L.seconds.x, Y + L.digits.y, COLOR.text);
+    fb.drawText(nameFont, s.min, X + L.seconds.unit, unitY, COLOR.text);
+    return;
+  }
+
   if (view.remaining == null && view.arrival !== 'blank') {
     fb.drawText(nameLarge, s.arrived, X + L.arrived.x, Y + L.arrived.y, COLOR.text);
     drawTrain(fb, L.train, new Array(L.train.cars).fill(COLOR.line), view.trainOffset ?? 0);
@@ -154,7 +185,6 @@ export function drawScreen(fb, view) {
   if (view.remaining == null) return;
 
   const total = Math.min(Math.max(0, view.remaining), 99 * 60 + 59);
-  const unitY = Y + L.unitBaseline - (nameFont.capHeight - 1);
   fb.drawText(digits, pad2(Math.floor(total / 60)), X + L.minutes.x, Y + L.digits.y, COLOR.text);
   fb.drawText(nameFont, s.min, X + L.minutes.unit, unitY, COLOR.text);
   fb.drawText(digits, pad2(total % 60), X + L.seconds.x, Y + L.digits.y, COLOR.text);
@@ -168,6 +198,7 @@ export const CONTENT_BOTTOM = Y + LAYOUT.digits.y + DIGIT_HEIGHT;
 export function describe(view) {
   const s = STRINGS[view.lang] ?? STRINGS.ru;
   const head = `${s.label} ${view.name}.`;
+  if (view.closed) return `${head} ${s.first} ${view.closed}`;
   if (view.remaining == null) return view.arrival === 'blank' ? head : `${head} ${s.arrived}`;
   const total = Math.max(0, view.remaining);
   return `${head} ${s.arrives} ${Math.floor(total / 60)} ${s.min} ${total % 60} ${s.sec}`;

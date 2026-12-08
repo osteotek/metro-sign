@@ -36,6 +36,7 @@ const LIMITS = { whole: 4, matrix: 6 };
 const SCENES = [
   { name: 'countdown', fixed: '02:48' },
   { name: 'arrival', fixed: 'none' },
+  { name: 'closed', fixed: 'closed' }, // the hours with no trains
 ];
 
 /** Decodes an 8-bit RGB or RGBA PNG (not interlaced) to { width, height, channels, data }. */
