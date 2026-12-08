@@ -11,17 +11,34 @@ const TINTS = {
   camera: '#d6b4ff', // the lilac cast phone cameras give the sign
 };
 
+const STORAGE_KEY = 'metro-sign.station';
+
+/** The station chosen last time, for launches without it in the address (a home-screen icon). */
+function storedStation() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+    return saved && typeof saved.name === 'string' && typeof saved.line === 'string' ? saved : null;
+  } catch {
+    return null; // storage blocked or corrupted: start from the default
+  }
+}
+
 function readConfig() {
   const q = new URLSearchParams(location.search);
+  // A station in the address wins; otherwise the remembered one; otherwise ЦСКА.
+  const saved = q.has('name') ? null : storedStation();
   const num = (key, fallback) => {
     const v = Number(q.get(key));
     return q.has(key) && Number.isFinite(v) ? v : fallback;
   };
   const languages = (q.get('lang') ?? 'ru,en').split(',').map((s) => s.trim()).filter((s) => s in STRINGS);
-  const color = (q.get('color') ?? '2FB5D2').replace(/^#/, '');
+  const color = (q.get('color') ?? saved?.color ?? '2FB5D2').replace(/^#/, '');
   return {
-    names: { ru: q.get('name') ?? 'ЦСКА', en: q.get('name_en') ?? q.get('name') ?? 'CSKA' },
-    line: q.get('line') ?? '11',
+    names: {
+      ru: q.get('name') ?? saved?.name ?? 'ЦСКА',
+      en: q.get('name_en') ?? q.get('name') ?? saved?.nameEn ?? saved?.name ?? 'CSKA',
+    },
+    line: q.get('line') ?? saved?.line ?? '11',
     lineColor: /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : '#2FB5D2',
     headway: num('headway', 180),
     dwell: num('dwell', 8),
@@ -33,6 +50,7 @@ function readConfig() {
     arrival: q.get('arrival') === 'blank' ? 'blank' : 'message',
     // Live arrivals through server.mjs; `platform` names the station the sign hangs at.
     live: q.get('live') === '1',
+    awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
     platform: q.get('platform'),
     // Testing aids: ?fixed=01:34 or ?fixed=none freezes the countdown, ?at=2023-03-04T17:06 the clock.
     fixed: q.get('fixed'),
@@ -66,6 +84,7 @@ function trainOffset(state) {
 
 const config = readConfig();
 const sign = document.getElementById('sign');
+const scene = document.querySelector('.scene');
 const fb = new Framebuffer(PANEL.width, PANEL.height);
 const renderer = new LedRenderer(document.getElementById('leds'), document.getElementById('bloom'), {
   cols: PANEL.width,
@@ -110,7 +129,13 @@ function feedStatusText() {
 
 function layout() {
   const dpr = window.devicePixelRatio || 1;
-  const fit = Math.min((window.innerWidth * 0.94) / HOUSING.width, (window.innerHeight * 0.9) / HOUSING.height);
+  // The room inside the scene's safe-area padding. The sign has no size of its own until this
+  // runs, so the measurement is of the real viewport, not of the sign.
+  const style = getComputedStyle(scene);
+  const width = scene.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const height = scene.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const phone = Math.min(width, height) < 500; // little room to spare: keep only a thin margin
+  const fit = Math.min((width * (phone ? 0.98 : 0.94)) / HOUSING.width, (height * (phone ? 0.96 : 0.9)) / HOUSING.height);
   const pitch = Math.max(1, Math.floor(fit * dpr)); // whole device pixels per LED keeps the dots crisp
   sign.style.setProperty('--u', `${pitch / dpr}px`);
   renderer.resize(pitch);
@@ -159,9 +184,28 @@ function tick() {
 }
 
 window.addEventListener('resize', layout);
+window.visualViewport?.addEventListener('resize', layout);
+
+// Keep the display on while the sign is visible. Browsers drop the lock whenever the page is
+// hidden, and some only grant it after a tap, so it is asked for again on both occasions.
+let wakeLock = null;
+
+async function stayAwake() {
+  if (!config.awake || !navigator.wakeLock || document.hidden || (wakeLock && !wakeLock.released)) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+  } catch {
+    wakeLock = null; // refused (battery saver, no permission): the sign still works, the screen may dim
+  }
+  document.documentElement.dataset.awake = wakeLock ? 'yes' : 'no';
+}
+
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) tick();
+  if (document.hidden) return;
+  tick();
+  stayAwake();
 });
+document.addEventListener('pointerdown', stayAwake);
 sign.addEventListener('click', () => {
   // The browser may refuse full screen (an embedded frame, a kiosk policy); that is not an error here.
   if (document.fullscreenElement) document.exitFullscreen();
@@ -187,6 +231,11 @@ function applyStation({ name, nameEn, line, color }) {
   url.searchParams.set('color', color.slice(1));
   url.searchParams.delete('platform');
   history.replaceState(null, '', url);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, nameEn, line, color }));
+  } catch {
+    // storage unavailable: the address still carries the choice
+  }
 }
 
 document.getElementById('station-button').addEventListener('click', async (event) => {
@@ -202,3 +251,4 @@ document.getElementById('station-button').addEventListener('click', async (event
 layout();
 tick();
 startFeed();
+stayAwake();

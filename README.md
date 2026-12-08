@@ -36,6 +36,14 @@ Click the two pictograms under the screen: they are a hidden button that opens a
 
 Names too long for the row are abbreviated (for example "Б-р Генерала Карбышева").
 
+The choice is also remembered in the browser, so opening the page without a station in the address comes back to the last one chosen.
+
+## On a phone
+
+The sign sizes itself to the screen in either orientation; landscape suits its shape. To use a phone as the sign, add the page to the home screen ("Add to Home Screen" in Safari, "Install app" in Chrome): it then opens full screen without browser bars, and on Android in landscape. The page asks the browser to keep the screen on while it is showing; `?awake=0` turns that off. On a small screen the station chooser fills the whole screen, and the hidden button keeps a fingertip-sized tap area.
+
+This was checked in Chrome's phone emulation, not on a physical phone.
+
 ## Options
 
 Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
@@ -54,6 +62,7 @@ Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovn
 | `tz` | `Europe/Moscow` | Time zone of the clock |
 | `tint` | `white` | `camera` gives the lilac cast phone cameras record |
 | `seams` | off | `1` draws faint joints between the 64 × 32 LED modules |
+| `awake` | on | `0` lets the screen dim and lock as usual |
 | `live` | off | `1` takes arrival times from the metro API through `server.mjs` |
 | `platform` | — | With `live`: the station the sign hangs at (Russian name), if not the default neighbour |
 | `fixed` | — | Freeze the countdown: `01:34`, or `none` for the arrival screen |
@@ -64,6 +73,7 @@ Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovn
 ```
 index.html, styles.css   page and housing
 server.mjs               serves the page and proxies live arrivals
+manifest.webmanifest     home-screen app settings; icons/ are drawn by tools/make-icons.mjs
 src/framebuffer.js       the LED matrix as palette indices
 src/led-renderer.js      framebuffer → canvas dots and bloom
 src/screens.js           where everything goes on the matrix
