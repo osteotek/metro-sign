@@ -111,11 +111,6 @@ body {
   pointer-events: none;
 }
 
-/* Small LEDs (phones): a strong glow would fill the gaps between dots and hide the matrix. */
-.sign--dense #bloom {
-  filter: blur(calc(0.9 * var(--u)));
-  opacity: 0.22;
-}
 
 .sign__marks {
   position: absolute;

@@ -1,5 +1,5 @@
 import { Framebuffer } from './framebuffer.js';
-import { DENSE_BELOW, LedRenderer } from './led-renderer.js';
+import { LedRenderer } from './led-renderer.js';
 import { ledPitch } from './layout.js';
 import { describe, drawScreen, PANEL, STRINGS, TRAIN_TRAVEL } from './screens.js';
 import { TrainSim, languageAt, clockAt } from './sim.js';
@@ -141,7 +141,6 @@ function layout() {
   const pitch = ledPitch(width, height, dpr, rotated);
   sign.style.setProperty('--u', `${pitch / dpr}px`);
   sign.classList.toggle('sign--rotated', rotated);
-  sign.classList.toggle('sign--dense', pitch / dpr < DENSE_BELOW);
   renderer.resize(pitch, dpr);
   render();
 }

@@ -1,7 +1,7 @@
 // Draws a Framebuffer as a matrix of LED dots on a canvas, with a soft bloom layer on top.
 
 /** Below this many CSS pixels per LED the matrix is "dense": phones and other high-density screens. */
-export const DENSE_BELOW = 4;
+const DENSE_BELOW = 4;
 
 /**
  * Dark gap between neighbouring LED dots, in device pixels, for a pitch in device pixels.
