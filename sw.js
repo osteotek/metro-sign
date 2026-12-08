@@ -25,6 +25,7 @@ const FILES = [
   'src/framebuffer.js',
   'src/layout.js',
   'src/led-renderer.js',
+  'src/line-colors.js',
   'src/live.js',
   'src/main.js',
   'src/picker.js',

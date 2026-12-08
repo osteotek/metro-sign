@@ -1,21 +1,33 @@
-# Builds both screen savers from every change to main and publishes them as a release.
+# Checks every change to main, and publishes new screen savers when they have changed.
 #
-# The version is worked out from the tags (tools/next-release.mjs): each release is the
-# previous vMAJOR.MINOR with MINOR + 1. To start a new major version, push a vN.0 tag yourself.
-# The release notes list the commits since the previous release.
-# Put [skip release] in the message of the last commit of a push to push without releasing.
+# Always: the tests, a build of both savers, and a comparison of the page's, the Mac saver's and
+# the Windows saver's drawing of the same frames (tools/compare-renderers.mjs), which fails if
+# they have drifted apart.
+#
+# A release follows only if something the savers are built from changed since the last one
+# (tools/next-release.mjs): their sources, the shared modules they bundle, or the build scripts.
+# The version is the previous vMAJOR.MINOR with MINOR + 1; to start a new major version, push a
+# vN.0 tag yourself. The release notes list the commits that changed the savers.
+#
+# Pushes that only touch documentation or reference material do not run this at all, and
+# [skip release] in the message of the last commit of a push skips it too.
 
 name: Release screen savers
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'reference/**'
+      - 'LICENSE'
   workflow_dispatch: # or by hand: Actions → Release screen savers → Run workflow
 
 permissions:
   contents: write # to create the tag and the release
 
-# One release at a time, in order, so two pushes cannot claim the same version.
+# One run at a time, in order, so two pushes cannot claim the same version.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -45,14 +57,20 @@ jobs:
         run: node tools/next-release.mjs --changes changes.md | tee -a "$GITHUB_OUTPUT"
 
       - name: Build and package both screen savers
-        if: steps.next.outputs.release == 'true'
         run: tools/package.sh "${{ steps.next.outputs.version }}"
 
-      - name: Check that the Mac saver loads and draws a frame
-        if: steps.next.outputs.release == 'true'
+      - name: Check that the page and both savers draw the same sign
         run: |
           swiftc -swift-version 5 -O saver/render-test.swift -o saver/build/render-test
-          saver/build/render-test saver/build/MetroSign.saver "$RUNNER_TEMP/frame.png" 1280 720 1 02:48
+          node tools/compare-renderers.mjs --require-all --out "$RUNNER_TEMP/frames"
+
+      - name: Keep the compared frames
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: frames
+          path: ${{ runner.temp }}/frames
+          if-no-files-found: ignore
 
       - name: Publish the release
         if: steps.next.outputs.release == 'true'

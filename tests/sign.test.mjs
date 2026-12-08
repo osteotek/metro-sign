@@ -12,12 +12,13 @@ import { BADGE_SIZE, COLOR, drawBadge, drawScreen, fitName, loadColor, palette, 
 import { badgeCells } from '../src/favicon.js';
 import { TrainSim, languageAt, clockAt } from '../src/sim.js';
 import { LINES } from '../src/stations.js';
-import { ledColor, matches } from '../src/picker.js';
+import { matches } from '../src/picker.js';
+import { ledColor } from '../src/line-colors.js';
 import { HOUSING, ledPitch } from '../src/layout.js';
 import { fixedState, SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/view.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as saver from '../saver/entry.js';
-import { formatChanges, latestVersion, nextVersion } from '../tools/next-release.mjs';
+import { formatChanges, latestVersion, nextVersion, saverInputs } from '../tools/next-release.mjs';
 
 const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
 const EN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -465,4 +466,14 @@ test('the offline copy lists every file the page loads', () => {
   // And the page itself asks for nothing else: every local file index.html names is on the list.
   const html = readFileSync(new URL('index.html', root), 'utf8');
   for (const [, ref] of html.matchAll(/(?:href|src)="([^"#:]+)"/g)) assert.ok(listed.has(ref), `index.html uses ${ref}`);
+});
+
+test('a release is due only for what the savers are built from', () => {
+  const inputs = saverInputs(new URL('../', import.meta.url).pathname);
+  for (const path of ['src/screens.js', 'src/sim.js', 'src/view.js', 'src/stations.js', 'src/fonts/digits.js', 'saver/entry.js', 'saver', 'windows', 'tools/bundle.mjs']) {
+    assert.ok(inputs.includes(path), `${path} goes into the savers`);
+  }
+  for (const path of ['src/main.js', 'src/picker.js', 'src/led-renderer.js', 'styles.css', 'index.html', 'sw.js', 'README.md', 'tests']) {
+    assert.ok(!inputs.includes(path), `${path} is the page's or the project's alone`);
+  }
 });

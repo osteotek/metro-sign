@@ -7,7 +7,7 @@ import { drawScreen, palette as paletteFor, PANEL, STRINGS } from '../src/screen
 import { TrainSim } from '../src/sim.js';
 import { fixedState, viewAt } from '../src/view.js';
 import { LINES } from '../src/stations.js';
-import { ledColor } from '../src/picker.js';
+import { ledColor } from '../src/line-colors.js';
 
 const DEFAULT_LINE = '11';
 const DEFAULT_STATION = 'Народное Ополчение';

@@ -2,6 +2,7 @@
 // load modules (the macOS screen saver runs the sign's logic in JavaScriptCore).
 //
 //   node tools/bundle.mjs ENTRY.js OUT.js GlobalName
+//   node tools/bundle.mjs ENTRY.js --list      prints the files that would go into the bundle
 //
 // The entry module's exports become properties of globalThis.GlobalName. Only the module
 // syntax this project uses is understood: single-line `import { a, b as c } from './x.js';`
@@ -11,7 +12,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 
 const [entryArg, outArg, globalName] = process.argv.slice(2);
-if (!entryArg || !outArg || !/^[A-Za-z_$][\w$]*$/.test(globalName ?? '')) {
+const listOnly = outArg === '--list';
+if (!entryArg || !outArg || (!listOnly && !/^[A-Za-z_$][\w$]*$/.test(globalName ?? ''))) {
   console.error('usage: node tools/bundle.mjs ENTRY.js OUT.js GlobalName');
   process.exit(2);
 }
@@ -48,6 +50,10 @@ function load(path, chain = []) {
 
 const entry = resolve(entryArg);
 load(entry);
+if (listOnly) {
+  console.log(order.map((path) => relative(root, path)).join('\n'));
+  process.exit(0);
+}
 
 const parts = ["(function () {\n'use strict';\nconst __modules = Object.create(null);\n"];
 for (const path of order) {
