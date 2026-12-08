@@ -71,9 +71,13 @@ internal static class Program
         Cursor.Show();
     }
 
-    /// <summary>Screen savers have no console; problems go to %TEMP%\MetroSign.log.</summary>
+    /// <summary>
+    /// Screen savers have no console; problems go to %TEMP%\MetroSign.log, and the program then
+    /// ends with exit code 1.
+    /// </summary>
     internal static void Log(Exception error)
     {
+        Environment.ExitCode = 1;
         try
         {
             File.AppendAllText(Path.Combine(Path.GetTempPath(), "MetroSign.log"), $"{DateTime.Now:u} {error}{Environment.NewLine}");
@@ -89,6 +93,22 @@ internal static class Program
     {
         public IntPtr Handle { get; } = handle;
     }
+}
+
+/// <summary>
+/// For the test that runs the saver on Windows (windows/MetroSign.ShellTest): two environment
+/// variables freeze what the sign shows, so a picture of the screen can be checked.
+/// </summary>
+internal static class TestHooks
+{
+    /// <summary>METROSIGN_FIXED: the countdown to show, "MM:SS", or "none" for the arrival screen.</summary>
+    public static readonly string? Countdown =
+        Environment.GetEnvironmentVariable("METROSIGN_FIXED") is { Length: > 0 } countdown ? countdown : null;
+
+    /// <summary>METROSIGN_AT: the moment on the sign's clock, e.g. 2026-12-03T19:11:42Z.</summary>
+    public static readonly DateTimeOffset? Moment =
+        DateTimeOffset.TryParse(Environment.GetEnvironmentVariable("METROSIGN_AT"), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var moment) ? moment : null;
 }
 
 /// <summary>The saver's settings, kept as text values under one key in HKEY_CURRENT_USER.</summary>
@@ -144,6 +164,10 @@ internal static partial class Native
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetClientRect(IntPtr window, out Rect rect);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool MoveWindow(IntPtr window, int x, int y, int width, int height, [MarshalAs(UnmanagedType.Bool)] bool repaint);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

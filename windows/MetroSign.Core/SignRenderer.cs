@@ -32,6 +32,17 @@ public sealed class SignRenderer
     private float _glowStrength;
     private float[] _kernel = [];
 
+    /// <summary>
+    /// How many times larger than a window the sign must be drawn to have at least one pixel per
+    /// LED: 1 for a screen, more for the little preview box, whose picture is then scaled down.
+    /// </summary>
+    public static int Oversample(int width, int height)
+    {
+        var factor = 1;
+        while (factor < 8 && Math.Min(width * factor * 0.94f / HousingW, height * factor * 0.9f / HousingH) < 1) factor++;
+        return factor;
+    }
+
     /// <param name="palette">Colour of every palette index as "#RRGGBB"; index 0 is an unlit LED.</param>
     public SignRenderer(int width, int height, int cols, int rows, IReadOnlyList<string> palette)
     {

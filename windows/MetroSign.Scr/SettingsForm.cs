@@ -33,7 +33,7 @@ internal sealed class SettingsForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(474, 306);
 
-        Label Caption(string text, int top) => new() { Text = text, Left = 14, Top = top + 3, Width = 104, TextAlign = ContentAlignment.MiddleRight };
+        Label Caption(string text, int top) => new() { Text = text, Left = 14, Top = top, Width = 104, TextAlign = ContentAlignment.MiddleRight };
         var ok = new Button { Text = "OK", Left = 284, Top = 262, Width = 80, DialogResult = DialogResult.OK };
         var cancel = new Button { Text = "Cancel", Left = 374, Top = 262, Width = 80, DialogResult = DialogResult.Cancel };
         Controls.AddRange([

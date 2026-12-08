@@ -74,15 +74,20 @@ internal sealed class SignForm : Form
         base.OnDpiChanged(e);
     }
 
-    protected override void OnHandleCreated(EventArgs e)
+    /// <summary>
+    /// The preview becomes a child of the box in Windows' dialog and fills it. This has to wait
+    /// until Windows Forms has finished creating the window: its last step gives a form an owner,
+    /// which for a window that is already a child would move it out of the box again.
+    /// </summary>
+    protected override void CreateHandle()
     {
-        base.OnHandleCreated(e);
+        base.CreateHandle();
         if (!_preview) return;
-        // Become a child of the preview box and fill it.
-        Native.SetParent(Handle, _previewParent);
         var style = Native.GetWindowLongPtr(Handle, Native.GwlStyle).ToInt64();
         Native.SetWindowLongPtr(Handle, Native.GwlStyle, new IntPtr((style | Native.WsChild) & ~Native.WsPopup));
-        if (Native.GetClientRect(_previewParent, out var box)) Size = new Size(box.Right - box.Left, box.Bottom - box.Top);
+        if (Native.SetParent(Handle, _previewParent) == IntPtr.Zero)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "The preview could not be placed in its box");
+        if (Native.GetClientRect(_previewParent, out var box)) Native.MoveWindow(Handle, 0, 0, box.Right - box.Left, box.Bottom - box.Top, true);
         _parentWatch.Start();
     }
 
@@ -98,10 +103,9 @@ internal sealed class SignForm : Form
             try
             {
                 var logic = new SignLogic();
-                logic.Configure(SaverOptions.Read(Settings.Load(), _display));
+                logic.Configure(SaverOptions.Read(Settings.Load(), _display), TestHooks.Countdown);
                 // A window too small for one pixel per LED (the preview box) is drawn larger and scaled down.
-                var factor = 1;
-                while (factor < 8 && Math.Min(size.Width * factor * 0.94 / 284, size.Height * factor * 0.9 / 134) < 1) factor++;
+                var factor = SignRenderer.Oversample(size.Width, size.Height);
                 var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette);
                 BeginInvoke(() => Start(logic, renderer));
             }
@@ -138,7 +142,7 @@ internal sealed class SignForm : Form
         }
         try
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = TestHooks.Moment ?? DateTimeOffset.UtcNow;
             var second = now.ToUnixTimeSeconds();
             if (!_logic.Sliding && second == _lastSecond) return;
             _lastSecond = second;
