@@ -1,0 +1,106 @@
+# Moscow Metro countdown sign
+
+**[Open the sign](https://osteotek.github.io/metro-sign/)**
+
+![The sign showing a countdown to the next train towards ЦСКА](docs/screenshot.png)
+
+A web page that reproduces the platform countdown board of the Bolshaya Koltsevaya Line: a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
+
+Everything on the screen is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED on a canvas. Arrivals are simulated by default; an optional live mode takes them from the metro's app API through a small local proxy.
+
+## Run
+
+The page uses ES modules, so it has to be served over HTTP rather than opened as a file:
+
+```sh
+node server.mjs
+```
+
+Then open <http://127.0.0.1:8137/>. Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works if you don't want live arrivals.
+
+## Live arrivals
+
+Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs` for the next train, and the server asks the metro app's API (`prodapp.mosmetro.ru`). The answer only moves the simulated schedule's next arrival, so if the server or the metro API cannot be reached the countdown carries on as a simulation with no visible break, and picks the live times up again when they return. The station chooser shows which of the two is in use, and why.
+
+The sign is taken to hang at the station before the one it points to, in line order: "Направление ЦСКА" means the platform at Хорошёвская. `&platform=Петровский парк` puts it at the other neighbour.
+
+**This has not been run against the real API.** That host accepted connections from the machine this was written on and then never answered, so the request and response formats come from a third-party client ([RailwaysTimetableTelegram](https://github.com/ZhuravlevX/RailwaysTimetableTelegram)), and the tests use a mock built from its models. The API is undocumented and may change. If it answers differently, the two functions to adjust are `resolveStations()` and `pickTrain()` in `server.mjs`. Things most likely to need attention on first contact:
+
+- the host may only answer from Russian networks;
+- its certificate may not be trusted outside Russia; if so, point `NODE_EXTRA_CA_CERTS` at the CA file (checks are never disabled);
+- it may reject the proxy's honest User-Agent; `METRO_UA` overrides it, `METRO_API` the base URL.
+
+## Choosing a station
+
+Click the two pictograms under the screen: they are a hidden button that opens a list of every Moscow Metro station, grouped by line (lines 1–17 and the Central Circle; 309 stations). Type to search in Russian or English, then click a station or press Enter for the first match. The sign switches to that station as its destination, with the line's number and colour in the badge, and the choice is written into the address so a reload or bookmark keeps it. The button is also reachable with Tab.
+
+Names too long for the row are abbreviated (for example "Б-р Генерала Карбышева").
+
+## Options
+
+Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `name` | `ЦСКА` | Destination in Russian |
+| `name_en` | `CSKA` | Destination in English |
+| `line` | `11` | Text in the line badge |
+| `color` | `2FB5D2` | Badge colour, hex without `#` |
+| `headway` | `180` | Seconds between trains (each one varies by up to 10%) |
+| `dwell` | `8` | Seconds a train stays at the platform |
+| `arrival` | `message` | What to show while it does: `message`, or `blank` as on the real sign |
+| `lang` | `ru,en` | Languages to alternate; `ru` or `en` alone pins one |
+| `period` | `6` | Seconds each language stays on screen |
+| `tz` | `Europe/Moscow` | Time zone of the clock |
+| `tint` | `white` | `camera` gives the lilac cast phone cameras record |
+| `seams` | off | `1` draws faint joints between the 64 × 32 LED modules |
+| `live` | off | `1` takes arrival times from the metro API through `server.mjs` |
+| `platform` | — | With `live`: the station the sign hangs at (Russian name), if not the default neighbour |
+| `fixed` | — | Freeze the countdown: `01:34`, or `none` for the arrival screen |
+| `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
+
+## Layout
+
+```
+index.html, styles.css   page and housing
+server.mjs               serves the page and proxies live arrivals
+src/framebuffer.js       the LED matrix as palette indices
+src/led-renderer.js      framebuffer → canvas dots and bloom
+src/screens.js           where everything goes on the matrix
+src/sim.js               train schedule, language alternation, clock
+src/live.js              live-arrivals client: polls the proxy, corrects the simulation
+src/picker.js            station chooser behind the hidden button
+src/stations.js          lines and stations (generated by tools/build-stations.py)
+src/fonts/               small (5×7), bold, name (station names, units, badge), digits
+tests/                   node --test tests/
+tools/                   reference-photo sampling and comparison
+reference/               where the reference photos came from (the photos themselves stay local)
+PLAN.md                  measurements and the plan this was built from
+```
+
+## Checking against the photos
+
+```sh
+node --test tests/
+
+# Sample the frontal reference photo on its LED grid, then score the page's framebuffer against it.
+python3 tools/sample-grid.py reference/web/commons/full/Kashirskaya_eastern_hall_04.03.2023_.jpg \
+  --crop 950:380:3180:235 --pitch 3.65 --fit --thr 0.6 --out /tmp/sampled.txt
+node tools/dump-screen.mjs > /tmp/rendered.txt
+python3 tools/compare-grid.py /tmp/rendered.txt /tmp/sampled.txt
+```
+
+`sample-grid.py` needs `ffmpeg` on the path. The reference photos are not in this repository; `reference/web/SOURCES.md` links the Wikimedia Commons originals, including the Каширская photo used above.
+
+## How faithful it is
+
+- **Layout and big digits** follow LED-level measurements of a frontal photo. The digits score 0.89–0.95 overlap with the photo sample; the photo's own blur accounts for most of the rest.
+- **Small text** cannot be recovered LED for LED from the photos available (the best one has 3.65 photo pixels per LED and a slight keystone), so those glyphs are drawn to match the size, weight and letter spacing measured there. Expect individual letters to differ from the real firmware font.
+- **Station-name font**: only the letters of about eight station names are visible in the references; the rest of both alphabets is designed to match.
+- **Panel size** (256 × 96) is inferred from 242 × 85 LEDs of lit content.
+- **Timing**: the one-second tick, the hard language cut and the blank digits at arrival come from the video and photo timestamps. The 6-second language period is the middle of the 5.6–8.2 s the timestamps allow.
+- **Arrival screen** is invented. The real sign only blanks the digits while a train is at the platform; this page shows "Поезд прибыл" / "Train arrived" in the station-name face at double size, above a strip of eight cars in the line colour that brakes in from the right and pulls away to the left. `?arrival=blank` restores the real behaviour, and the strip stays still when the system asks for reduced motion.
+
+The station list comes from the English Wikipedia page "List of Moscow Metro stations" (CC BY-SA 4.0), read on 8 December 2026; `python3 tools/build-stations.py` refreshes it. Badge colours are the metro's map colours, brightened where too dark to show as lit LEDs; only line 11's colour is taken from photos of the sign. The Central Diameters (D lines) are not included.
+
+Not built: the row of green segments under the digits and the two-train layout for fork stations, both seen or described in other references but absent from the sign in the source photos.

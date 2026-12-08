@@ -1,0 +1,243 @@
+// Run with: node --test tests/
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { Framebuffer } from '../src/framebuffer.js';
+import { small } from '../src/fonts/small.js';
+import { bold } from '../src/fonts/bold.js';
+import { name, badge } from '../src/fonts/name.js';
+import { digits, DIGIT_WIDTH, DIGIT_HEIGHT } from '../src/fonts/digits.js';
+import { drawScreen, fitName, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
+import { TrainSim, languageAt, clockAt } from '../src/sim.js';
+import { LINES } from '../src/stations.js';
+import { ledColor, matches } from '../src/picker.js';
+
+const RU = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя';
+const EN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const DIGITS = '0123456789';
+
+const view = (over = {}) => ({
+  lang: 'ru', name: 'ЦСКА', line: '11', date: '03.12.2026', time: '22:11', remaining: 9, ...over,
+});
+const render = (over) => {
+  const fb = new Framebuffer(PANEL.width, PANEL.height);
+  drawScreen(fb, view(over));
+  return fb;
+};
+const litRows = (fb) => {
+  const rows = [];
+  for (let y = 0; y < fb.height; y++) if (fb.data.subarray(y * fb.width, (y + 1) * fb.width).some(Boolean)) rows.push(y);
+  return rows;
+};
+const litCols = (fb) => {
+  const cols = new Set();
+  fb.data.forEach((v, i) => v && cols.add(i % fb.width));
+  return [...cols].sort((a, b) => a - b);
+};
+
+test('every font covers both alphabets and the digits', () => {
+  for (const [label, font] of [['small', small], ['name', name]]) {
+    for (const ch of RU + EN + DIGITS + ' .,-') assert.ok(font.has(ch), `${label} font lacks "${ch}"`);
+  }
+  // The bold font draws its own label letters and borrows the rest from the small font.
+  for (const ch of RU + EN + DIGITS) assert.ok(bold.glyph(ch).width > 0, `bold font cannot draw "${ch}"`);
+  for (const ch of STRINGS.ru.arrives + STRINGS.en.arrives) assert.ok(bold.has(ch), `bold font lacks its own "${ch}"`);
+});
+
+test('glyph bitmaps are rectangular and as tall as their font', () => {
+  for (const font of [small, bold, name, digits]) {
+    const height = font.ascent + font.capHeight + font.descent;
+    for (const [ch, g] of font.glyphs) {
+      assert.equal(g.rows.length, height, `"${ch}" has ${g.rows.length} rows`);
+      for (const row of g.rows) assert.equal(row.length, g.width, `"${ch}" has a ragged row`);
+    }
+  }
+});
+
+test('big digits are 31 × 42 and each one is distinct', () => {
+  const seen = new Set();
+  for (const d of DIGITS) {
+    const g = digits.glyph(d);
+    assert.equal(g.width, DIGIT_WIDTH);
+    assert.equal(g.rows.length, DIGIT_HEIGHT);
+    assert.ok(g.rows[0].includes('#') && g.rows.at(-1).includes('#'), `${d} does not fill its height`);
+    seen.add(g.rows.join('\n'));
+  }
+  assert.equal(seen.size, 10);
+  assert.equal(digits.glyph('9').rows.join(''), [...digits.glyph('6').rows.join('')].reverse().join(''));
+});
+
+test('text measuring and right alignment agree', () => {
+  const fb = new Framebuffer(120, 12);
+  // "07:06" starts and ends on glyphs that fill their full width (the 1 keeps a blank column each side).
+  const end = fb.drawText(small, '07:06', 100, 0, 1, 'right');
+  assert.equal(end, 100);
+  assert.equal(litCols(fb).at(-1), 99);
+  assert.equal(litCols(fb)[0], 100 - small.measure('07:06'));
+});
+
+test('countdown screen stays inside the panel margins', () => {
+  for (const over of [{}, { lang: 'en', name: 'CSKA', remaining: 168 }, { name: 'Проспект Вернадского', remaining: 5999 }]) {
+    const fb = render(over);
+    const rows = litRows(fb);
+    const cols = litCols(fb);
+    assert.ok(rows[0] >= 5 && rows.at(-1) <= 89, `rows ${rows[0]}..${rows.at(-1)}`);
+    assert.ok(cols[0] >= 7 && cols.at(-1) <= 248, `columns ${cols[0]}..${cols.at(-1)}`);
+  }
+});
+
+test('with arrival "blank" the digits and units vanish while the train is at the platform', () => {
+  const arrived = render({ remaining: null, arrival: 'blank' });
+  assert.ok(litRows(arrived).at(-1) < 48, 'something is lit below the "arrives" label');
+  const counting = render({ remaining: 1 });
+  assert.equal(litRows(counting).at(-1), 89);
+  // Rows above the digits are identical in both states.
+  assert.deepEqual(arrived.data.subarray(0, 48 * PANEL.width), counting.data.subarray(0, 48 * PANEL.width));
+});
+
+test('the arrival screen keeps the header and shows the message and the train', () => {
+  const arrived = render({ remaining: null });
+  const counting = render({ remaining: 1 });
+  // Direction label, clock, badge and station name are untouched.
+  assert.deepEqual(arrived.data.subarray(0, 36 * PANEL.width), counting.data.subarray(0, 36 * PANEL.width));
+  assert.notDeepEqual(arrived.data, counting.data);
+  assert.notEqual(arrived.toText(), render({ remaining: null, lang: 'en', name: 'CSKA' }).toText());
+  // The train strip is drawn in the line colour on its seven rows and nowhere else below the header.
+  const lineRows = new Set();
+  arrived.data.forEach((v, i) => v === 2 && i >= 40 * PANEL.width && lineRows.add(Math.floor(i / PANEL.width)));
+  assert.deepEqual([...lineRows], [83, 84, 85, 86, 87, 88, 89]);
+  const cols = litCols(arrived);
+  assert.ok(cols[0] >= 7 && cols.at(-1) <= 248, `columns ${cols[0]}..${cols.at(-1)}`);
+});
+
+test('the train strip slides without leaving the content area and is gone at full travel', () => {
+  const stripLeds = (offset) => {
+    const fb = render({ remaining: null, trainOffset: offset });
+    const xs = [];
+    for (let x = 0; x < PANEL.width; x++) if (fb.get(x, 86) === 2) xs.push(x);
+    return xs;
+  };
+  assert.equal(stripLeds(TRAIN_TRAVEL).length, 0);
+  assert.equal(stripLeds(-TRAIN_TRAVEL).length, 0);
+  const entering = stripLeds(120);
+  assert.ok(entering[0] >= 7 + 120 && entering.at(-1) === 248);
+  const leaving = stripLeds(-120);
+  assert.ok(leaving[0] === 7 && leaving.at(-1) < 248 - 100);
+  assert.ok(stripLeds(0).length > entering.length);
+});
+
+test('each second and each language draws a different screen', () => {
+  const a = render({ remaining: 9 }).toText();
+  assert.notEqual(a, render({ remaining: 8 }).toText());
+  assert.notEqual(a, render({ lang: 'en', name: 'CSKA' }).toText());
+});
+
+test('a name too long for the row is cut at a glyph boundary, not drawn over the edge', () => {
+  const fb = render({ name: 'Очень длинное название станции метрополитена' });
+  assert.ok(litCols(fb).at(-1) <= 248);
+});
+
+test('the line badge shows the line colour with the number cut out', () => {
+  const fb = render();
+  let colour = 0;
+  let holes = 0;
+  for (let y = 14; y < 35; y++) for (let x = 7; x < 28; x++) fb.get(x, y) === 2 ? colour++ : holes++;
+  assert.ok(colour > 200, `only ${colour} badge LEDs`);
+  const empty = new Framebuffer(PANEL.width, PANEL.height);
+  empty.fillDisc(7, 14, 21, 2);
+  assert.ok(empty.data.filter((v) => v === 2).length > colour, 'no digits were cut out of the badge');
+  assert.ok(holes > 0);
+});
+
+test('train simulation counts down, hides during the dwell, then starts the next train', () => {
+  const sim = new TrainSim({ headway: 180, dwell: 8, jitter: 0, random: () => 0.5 });
+  const t0 = 1_700_000_000_000;
+  const first = sim.remaining(t0);
+  assert.ok(first > 0 && first <= 180);
+  assert.equal(sim.remaining(t0 + 1000), first - 1);
+  assert.equal(sim.remaining(t0 + (first - 1) * 1000), 1);
+  assert.equal(sim.remaining(t0 + first * 1000), null);
+  assert.equal(sim.remaining(t0 + (first + 7) * 1000), null);
+  assert.equal(sim.remaining(t0 + (first + 8) * 1000), 180 - 8);
+
+  // A tab that slept through several trains catches up to a sensible value.
+  const later = sim.remaining(t0 + 3_600_000);
+  assert.ok(later === null || (later > 0 && later <= 180));
+});
+
+test('while a train stands at the platform the simulation reports how far into the stop it is', () => {
+  const sim = new TrainSim({ headway: 180, dwell: 8, jitter: 0, random: () => 0.5 });
+  const t0 = 1_700_000_000_000;
+  const first = sim.remaining(t0);
+  assert.deepEqual(sim.state(t0 + 1000), { remaining: first - 1 });
+  assert.deepEqual(sim.state(t0 + first * 1000 + 2500), { remaining: null, sinceArrival: 2500, untilDeparture: 5500 });
+});
+
+test('languages alternate every period on second boundaries', () => {
+  const t = 1_700_000_000_000 - (1_700_000_000_000 % 12_000);
+  assert.equal(languageAt(t, ['ru', 'en'], 6), 'ru');
+  assert.equal(languageAt(t + 5999, ['ru', 'en'], 6), 'ru');
+  assert.equal(languageAt(t + 6000, ['ru', 'en'], 6), 'en');
+  assert.equal(languageAt(t + 12000, ['ru', 'en'], 6), 'ru');
+  assert.equal(languageAt(t + 6000, ['ru'], 6), 'ru');
+});
+
+test('clock is formatted as on the sign, in Moscow time', () => {
+  assert.deepEqual(clockAt(Date.parse('2026-12-03T19:11:32Z')), { date: '03.12.2026', time: '22:11' });
+  assert.deepEqual(clockAt(Date.parse('2026-12-31T21:00:00Z')), { date: '01.01.2027', time: '00:00' });
+});
+
+test('the station list covers every line and has both names for each station', () => {
+  assert.equal(new Set(LINES.map((l) => l.id)).size, LINES.length, 'duplicate line ids');
+  assert.ok(LINES.length >= 18);
+  const total = LINES.reduce((n, l) => n + l.stations.length, 0);
+  assert.ok(total >= 300, `only ${total} stations`);
+  for (const line of LINES) {
+    assert.match(line.color, /^#[0-9A-F]{6}$/);
+    assert.ok(line.stations.length >= 2, `line ${line.id} has ${line.stations.length} stations`);
+    for (const [ru, en] of line.stations) {
+      assert.match(ru, /^[А-Яа-яЁё0-9 .\-]+$/, `Russian name "${ru}"`);
+      assert.match(en, /^[A-Za-z0-9 .'\-]+$/, `English name "${en}"`);
+    }
+  }
+  const bkl = LINES.find((l) => l.id === '11');
+  assert.ok(bkl.stations.some(([ru, en]) => ru === 'ЦСКА' && en === 'CSKA'));
+  assert.ok(bkl.stations.some(([ru]) => ru === 'Мнёвники'));
+});
+
+test('every station can be drawn: glyphs exist, the name fits its row, the badge has its numerals', () => {
+  for (const line of LINES) {
+    for (const ch of line.id) assert.ok(badge.has(ch), `badge font lacks "${ch}" of line ${line.id}`);
+    for (const names of line.stations) {
+      for (const text of names) {
+        for (const ch of text) assert.ok(name.has(ch), `name font lacks "${ch}" in "${text}"`);
+        const fitted = fitName(text, name, 218);
+        assert.ok(name.measure(fitted) <= 218, `"${text}" is ${name.measure(fitted)} LEDs wide as "${fitted}"`);
+      }
+    }
+  }
+});
+
+test('names are only abbreviated when they would not fit', () => {
+  assert.equal(fitName('Проспект Вернадского', name, 218), 'Проспект Вернадского');
+  assert.equal(fitName('Бульвар Генерала Карбышева', name, 218), 'Б-р Генерала Карбышева');
+  assert.equal(fitName('Preobrazhenskaya Ploshchad', name, 218), 'Preobrazhenskaya Pl.');
+});
+
+test('badge colours are bright enough to light, and line 11 keeps the colour seen on the sign', () => {
+  for (const line of LINES) {
+    const c = ledColor(line);
+    assert.match(c, /^#[0-9A-F]{6}$/);
+    const peak = Math.max(...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+    assert.ok(peak >= 0xb0, `line ${line.id} badge ${c} is too dim`);
+  }
+  assert.equal(ledColor(LINES.find((l) => l.id === '11')), '#2FB5D2');
+  assert.equal(ledColor({ id: 'x', color: '#FFCB31' }), '#FFCB31');
+});
+
+test('station search matches either language and ignores case and ё', () => {
+  const station = ['Семёновская', 'Semyonovskaya'];
+  for (const q of ['', '  ', 'семенов', 'СЕМЁН', 'semyon', 'OVSK']) assert.ok(matches(station, q), q);
+  assert.ok(!matches(station, 'цска'));
+});

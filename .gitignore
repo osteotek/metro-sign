@@ -1,0 +1,8 @@
+.DS_Store
+
+# Reference photos and video stay local: the originals are personal and the downloaded ones
+# belong to their authors. reference/web/SOURCES.md lists where the downloads came from.
+reference/*
+!reference/web/
+reference/web/*
+!reference/web/SOURCES.md

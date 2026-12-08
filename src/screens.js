@@ -1,0 +1,149 @@
+// Lays the sign's content out on the LED matrix.
+//
+// Positions were measured on a frontal photo of the real sign: the lit content spans
+// 242 × 85 LEDs, here inset 7 columns and 5 rows on a 256 × 96 panel.
+
+import { small } from './fonts/small.js';
+import { bold } from './fonts/bold.js';
+import { name as nameFont, nameLarge, badge } from './fonts/name.js';
+import { digits, DIGIT_HEIGHT } from './fonts/digits.js';
+
+export const PANEL = { width: 256, height: 96 };
+export const COLOR = { off: 0, text: 1, line: 2 };
+
+const X = 7; // content origin on the panel
+const Y = 5;
+const CONTENT_WIDTH = 242;
+
+const LAYOUT = {
+  label: { x: 0, y: 0 },
+  clock: { right: CONTENT_WIDTH, y: 0 },
+  badge: { x: 0, y: 9, size: 21 },
+  name: { x: 24, y: 13 },
+  arrives: { x: 0, y: 33 },
+  digits: { y: 43 },
+  minutes: { x: 0, unit: 70 },
+  seconds: { x: 106, unit: 174 },
+  unitBaseline: 83, // last lit row of the unit words, one above the digits' last row
+  // Arrival screen (not on the real sign, which just blanks the lower half).
+  arrived: { x: 0, y: 36 },
+  train: { y: 78, height: 7, cars: 8, carWidth: 27, gap: 3 },
+};
+
+export const STRINGS = {
+  ru: { label: 'Направление', arrives: 'Поезд прибывает через', min: 'мин', sec: 'сек', arrived: 'Поезд прибыл' },
+  en: { label: 'Destination', arrives: 'Train arrives in', min: 'min', sec: 'sec', arrived: 'Train arrived' },
+};
+
+/** How far off screen the train strip starts and ends its slide, in LED columns. */
+export const TRAIN_TRAVEL = CONTENT_WIDTH + 4;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+// Words shortened, one at a time and only as far as needed, when a station name is too wide.
+const ABBREVIATIONS = [
+  ['Университет', 'Ун-т'], ['Universitet', 'Univ.'],
+  ['Бульвар', 'Б-р'], ['Bulvar', 'Blvd'],
+  ['Площадь', 'Пл.'], ['площадь', 'пл.'], ['Ploshchad', 'Pl.'],
+  ['Проспект', 'Пр-т'], ['проспект', 'пр-т'], ['Prospekt', 'Pr.'],
+  ['Улица', 'Ул.'], ['Ulitsa', 'Ul.'],
+  ['имени', 'им.'], ['Imeni', 'im.'],
+  ['Генерала', 'Ген.'], ['Generala', 'Gen.'],
+  ['Академика', 'Ак.'], ['Akademika', 'Akad.'],
+  ['Адмирала', 'Адм.'], ['Admirala', 'Adm.'],
+];
+
+/** The name as it fits in maxWidth LEDs: unchanged if it does, otherwise with words abbreviated. */
+export function fitName(text, font, maxWidth) {
+  let fitted = text;
+  for (const [word, short] of ABBREVIATIONS) {
+    if (font.measure(fitted) <= maxWidth) break;
+    fitted = fitted.replace(word, short);
+  }
+  return fitted;
+}
+
+function drawClipped(fb, font, text, x, y, color, maxRight) {
+  let cx = x;
+  for (const ch of text) {
+    const g = font.glyph(ch);
+    if (cx + g.width > maxRight) break;
+    fb.blit(g, cx, y - font.ascent, color);
+    cx += g.width + font.spacing;
+  }
+}
+
+/**
+ * A train seen from the side as a strip of cars with a slanted nose, the shape the sign's
+ * newer firmware uses for its car-load row. offset shifts it right (positive) or left of rest.
+ */
+function drawTrain(fb, offset, color) {
+  const { y, height, cars, carWidth, gap } = LAYOUT.train;
+  for (let car = 0; car < cars; car++) {
+    for (let j = 0; j < height; j++) {
+      const nose = car === 0 ? height - 1 - j : 0;
+      for (let i = nose; i < carWidth; i++) {
+        const x = offset + car * (carWidth + gap) + i;
+        if (x >= 0 && x < CONTENT_WIDTH) fb.set(X + x, Y + y + j, color);
+      }
+    }
+  }
+}
+
+/**
+ * view = {
+ *   lang: 'ru' | 'en',
+ *   name: station name in that language,
+ *   line: text inside the line badge, e.g. '11',
+ *   date: 'dd.MM.yyyy', time: 'HH:mm',
+ *   remaining: whole seconds until the train arrives, or null while it is at the platform,
+ *   arrival: what to show at the platform: 'message' (default) or 'blank' as on the real sign,
+ *   trainOffset: columns the train strip is away from its resting place (default 0)
+ * }
+ */
+export function drawScreen(fb, view) {
+  const s = STRINGS[view.lang] ?? STRINGS.ru;
+  const L = LAYOUT;
+  fb.clear();
+
+  fb.drawText(small, s.label, X + L.label.x, Y + L.label.y, COLOR.text);
+  fb.drawText(small, `${view.date} ${view.time}`, X + L.clock.right, Y + L.clock.y, COLOR.text, 'right');
+
+  fb.fillDisc(X + L.badge.x, Y + L.badge.y, L.badge.size, COLOR.line);
+  // The line number is cut out of the disc: dark LEDs on the line colour.
+  const badgeFont = [...view.line].every((ch) => badge.has(ch)) ? badge : bold;
+  const badgeX = X + L.badge.x + Math.round((L.badge.size - badgeFont.measure(view.line)) / 2);
+  const badgeY = Y + L.badge.y + Math.floor((L.badge.size - badgeFont.capHeight) / 2);
+  fb.drawText(badgeFont, view.line, badgeX, badgeY, COLOR.off);
+
+  const name = fitName(view.name, nameFont, CONTENT_WIDTH - L.name.x);
+  drawClipped(fb, nameFont, name, X + L.name.x, Y + L.name.y, COLOR.text, X + CONTENT_WIDTH);
+
+  if (view.remaining == null && view.arrival !== 'blank') {
+    fb.drawText(nameLarge, s.arrived, X + L.arrived.x, Y + L.arrived.y, COLOR.text);
+    drawTrain(fb, view.trainOffset ?? 0, COLOR.line);
+    return;
+  }
+
+  fb.drawText(bold, s.arrives, X + L.arrives.x, Y + L.arrives.y, COLOR.text);
+
+  if (view.remaining == null) return;
+
+  const total = Math.min(Math.max(0, view.remaining), 99 * 60 + 59);
+  const unitY = Y + L.unitBaseline - (nameFont.capHeight - 1);
+  fb.drawText(digits, pad2(Math.floor(total / 60)), X + L.minutes.x, Y + L.digits.y, COLOR.text);
+  fb.drawText(nameFont, s.min, X + L.minutes.unit, unitY, COLOR.text);
+  fb.drawText(digits, pad2(total % 60), X + L.seconds.x, Y + L.digits.y, COLOR.text);
+  fb.drawText(nameFont, s.sec, X + L.seconds.unit, unitY, COLOR.text);
+}
+
+export const CONTENT_BOTTOM = Y + LAYOUT.digits.y + DIGIT_HEIGHT;
+
+/** The screen in words, for screen readers: "Направление ЦСКА. Поезд прибывает через 1 мин 34 сек". */
+export function describe(view) {
+  const s = STRINGS[view.lang] ?? STRINGS.ru;
+  const head = `${s.label} ${view.name}.`;
+  if (view.remaining == null) return view.arrival === 'blank' ? head : `${head} ${s.arrived}`;
+  const total = Math.max(0, view.remaining);
+  return `${head} ${s.arrives} ${Math.floor(total / 60)} ${s.min} ${total % 60} ${s.sec}`;
+}

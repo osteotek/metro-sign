@@ -1,0 +1,306 @@
+/* All housing sizes are in LED pitches: --u is one pitch in CSS pixels, set by main.js. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: radial-gradient(120% 90% at 50% 0%, #3b3d42 0%, #232427 45%, #131416 100%);
+  color: #c9ccd1;
+  font: 14px/1.4 system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.scene {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.sign {
+  --u: 4px;
+  position: relative;
+  width: calc(284 * var(--u));
+  height: calc(134 * var(--u));
+  cursor: pointer;
+}
+
+/* The steel box behind the glass; its lower edge shows under the front. */
+.sign__back {
+  position: absolute;
+  left: calc(9 * var(--u));
+  right: calc(9 * var(--u));
+  top: calc(30 * var(--u));
+  bottom: 0;
+  border-radius: calc(5 * var(--u));
+  background: linear-gradient(#17181a 0%, #2c2e31 78%, #55585c 90%, #1d1e20 100%);
+  box-shadow: 0 calc(6 * var(--u)) calc(14 * var(--u)) rgba(0, 0, 0, 0.45);
+}
+
+/* Bracket arm running off to the wall. */
+.sign__mount {
+  position: absolute;
+  right: calc(100% - 12 * var(--u));
+  top: calc(52 * var(--u));
+  width: 100vw;
+  height: calc(13 * var(--u));
+  background: linear-gradient(#0d0d0e, #222326 55%, #0b0b0c);
+}
+
+.sign__glass {
+  position: absolute;
+  inset: 0 0 calc(10 * var(--u)) 0;
+  padding: calc(13 * var(--u)) calc(14 * var(--u)) calc(15 * var(--u));
+  border-radius: calc(21 * var(--u));
+  background: #050506;
+  box-shadow:
+    inset 0 0 0 calc(1.2 * var(--u)) #1c1d20,
+    inset 0 0 0 calc(1.7 * var(--u)) #000,
+    0 calc(1 * var(--u)) 0 #3a3c40;
+  overflow: hidden;
+}
+
+.sign__screen {
+  position: relative;
+  width: calc(256 * var(--u));
+  height: calc(96 * var(--u));
+}
+
+.sign__screen canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#bloom {
+  image-rendering: auto;
+  filter: blur(calc(1.3 * var(--u)));
+  mix-blend-mode: screen;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.sign__marks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(3.5 * var(--u));
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: calc(3.2 * var(--u));
+}
+
+.sign__marks svg {
+  width: calc(8 * var(--u));
+  height: calc(8 * var(--u));
+  fill: none;
+  stroke: #6d7076;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Ambient-light sensor between the two pictograms. */
+.sign__sensor {
+  width: calc(2.6 * var(--u));
+  height: calc(2.6 * var(--u));
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #3a3c40, #111214 60%, #000);
+  box-shadow: 0 0 0 calc(0.3 * var(--u)) rgba(255, 255, 255, 0.06);
+}
+
+/* Reflections on the glass front (drawn in index.html). */
+.sign__reflection {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Hidden button over the pictograms. It has no look of its own; only keyboard focus shows it. */
+.sign__secret {
+  position: absolute;
+  left: 50%;
+  bottom: calc(1 * var(--u));
+  width: calc(34 * var(--u));
+  height: calc(13 * var(--u));
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  border-radius: calc(4 * var(--u));
+  background: none;
+  cursor: inherit;
+  z-index: 1;
+}
+
+.sign__secret:focus-visible {
+  outline: 2px solid #6fb7ff;
+  outline-offset: 2px;
+}
+
+/* ---------- Station chooser ---------- */
+
+.picker {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e6e8eb;
+}
+
+.picker[open] {
+  display: grid;
+  place-items: center;
+}
+
+.picker::backdrop {
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+.picker__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 94vw);
+  max-height: 88vh;
+  border: 1px solid #2e3035;
+  border-radius: 14px;
+  background: #151618;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.picker__bar {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid #26282c;
+}
+
+.picker__search {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #34363b;
+  border-radius: 8px;
+  background: #0d0e0f;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+
+.picker__search:focus-visible,
+.picker__close:focus-visible,
+.picker__station:focus-visible {
+  outline: 2px solid #6fb7ff;
+  outline-offset: 1px;
+}
+
+.picker__close {
+  width: 42px;
+  border: 1px solid #34363b;
+  border-radius: 8px;
+  background: #1d1f22;
+  color: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.picker__list {
+  padding: 4px 12px 16px;
+  overflow-y: auto;
+}
+
+.picker__heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.picker__heading small {
+  color: #8b8f96;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.picker__badge {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 12px;
+  color: #000;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.picker__stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px;
+}
+
+.picker__station {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #1c1e21;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker__station[hidden],
+.picker__line[hidden] {
+  display: none;
+}
+
+.picker__station small {
+  color: #8b8f96;
+  font-size: 12px;
+}
+
+.picker__station:hover {
+  background: #272a2e;
+}
+
+.picker__station.is-current {
+  border-color: #6fb7ff;
+  background: #1b2a3a;
+}
+
+.picker__empty {
+  margin: 24px 0;
+  color: #8b8f96;
+  text-align: center;
+}
+
+.picker__status {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid #26282c;
+  color: #8b8f96;
+  font-size: 12px;
+}
