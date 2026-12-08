@@ -291,7 +291,8 @@ final class MetroSignView: ScreenSaverView {
         }
         let gap = max(1, Int((Double(p) * 0.2).rounded()))
         let dotSize = CGFloat(p - gap)
-        let dot = CGRect(x: CGFloat(gap / 2), y: CGFloat(gap / 2), width: dotSize, height: dotSize)
+        // The dot sits towards the cell's top-left, as on the page; this context's y runs upwards.
+        let dot = CGRect(x: CGFloat(gap / 2), y: CGFloat(p - gap / 2) - dotSize, width: dotSize, height: dotSize)
         let path = CGPath(roundedRect: dot, cornerWidth: dotSize * 0.28, cornerHeight: dotSize * 0.28, transform: nil)
         ctx.addPath(path)
         ctx.fillPath()
