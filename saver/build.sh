@@ -39,6 +39,15 @@ cp "$here/Info.plist" "$bundle/Contents/Info.plist"
 if [ -n "${VERSION:-}" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $VERSION" "$bundle/Contents/Info.plist"
 fi
+
+# The picture System Settings shows for the saver in its list: the saver's own drawing of the
+# sign, made small. Without thumbnail.png the list shows a generic picture. (Apple's own are
+# 90 × 58 points; these are larger so they stay sharp in the bigger tiles of recent systems.)
+swiftc -swift-version 5 -O "$here/render-test.swift" -o "$out/render-test"
+"$out/render-test" "$bundle" "$out/thumbnail-full.png" 1440 928 1 02:48 "$(node -e 'console.log(Date.parse("2026-12-03T19:11:24Z"))')" >/dev/null
+sips -z 232 360 "$out/thumbnail-full.png" --out "$bundle/Contents/Resources/thumbnail.png" >/dev/null
+sips -z 464 720 "$out/thumbnail-full.png" --out "$bundle/Contents/Resources/thumbnail@2x.png" >/dev/null
+rm -f "$out/thumbnail-full.png"
 codesign --force --sign - "$bundle" >/dev/null
 echo "built $bundle"
 

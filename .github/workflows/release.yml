@@ -67,9 +67,7 @@ jobs:
           cp changes.md dist/
 
       - name: Check that the page and both savers draw the same sign
-        run: |
-          swiftc -swift-version 5 -O saver/render-test.swift -o saver/build/render-test
-          node tools/compare-renderers.mjs --require-all --out "$RUNNER_TEMP/frames"
+        run: node tools/compare-renderers.mjs --require-all --out "$RUNNER_TEMP/frames"
 
       - name: Keep the compared frames
         if: always()

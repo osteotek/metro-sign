@@ -1,7 +1,7 @@
 // Loads the built screen saver bundle and renders frames to PNG files, without the system's
 // screen saver host. Used to check the drawing.
 //
-//   swiftc -O saver/render-test.swift -o saver/build/render-test
+//   saver/build.sh builds it as saver/build/render-test (it also draws the saver's thumbnail)
 //   saver/build/render-test saver/build/MetroSign.saver OUT.png [WIDTH HEIGHT SCALE [FIXED [NOW_MS]]]
 //
 // FIXED freezes the countdown ("02:48", or "none" for the arrival screen; "run" leaves it

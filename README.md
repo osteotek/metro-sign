@@ -89,7 +89,7 @@ That needs Node and Apple's command line tools (`xcode-select --install`), not X
 
 The bundle is signed ad hoc, which is fine on the Mac that built it. For another Mac, build it there, or copy the bundle and allow it once under System Settings → Privacy & Security.
 
-`saver/render-test.swift` loads the built bundle and renders frames to PNG, which is how the drawing was checked; a frame scores 0.88 structural similarity against the page in Chrome at the same size, the difference being the backdrop and anti-aliasing. The saver was not run under the system's own screen saver host while building it.
+`saver/render-test.swift` loads the built bundle and renders frames to PNG, which is how the drawing was checked; the build also uses it to draw the picture System Settings shows for the saver in its list (`thumbnail.png` in the bundle); a frame scores 0.88 structural similarity against the page in Chrome at the same size, the difference being the backdrop and anti-aliasing. The saver was not run under the system's own screen saver host while building it.
 
 ## Windows screen saver
 

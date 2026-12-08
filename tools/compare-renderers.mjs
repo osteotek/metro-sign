@@ -6,7 +6,7 @@
 //   node tools/compare-renderers.mjs [--out DIR] [--require-all]
 //
 // Needs Chrome (set CHROME to its path if it is not found). The Mac saver takes part if it has
-// been built (saver/build.sh, plus saver/build/render-test); the Windows renderer if its test
+// been built (saver/build.sh, which also builds saver/build/render-test); the Windows renderer if its test
 // tool has (windows/build.sh). --require-all makes a missing one an error, as CI wants.
 
 import { execFile } from 'node:child_process';
@@ -151,7 +151,7 @@ async function main() {
       render: (scene, file) => run(macTool, [macBundle, file, String(WIDTH), String(HEIGHT), '1', scene.fixed, String(MOMENT)],
         { env: { ...process.env, SETTINGS: '{"cars":true}' } }),
     });
-  } else missing.push('Mac saver (build it with saver/build.sh and compile saver/render-test.swift)');
+  } else missing.push('Mac saver (build it with saver/build.sh)');
 
   const winTool = join(ROOT, 'windows/MetroSign.Render/bin/Release/net11.0/MetroSign.Render.dll');
   if (existsSync(winTool)) {
