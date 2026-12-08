@@ -49,7 +49,8 @@ sips -z 232 360 "$out/thumbnail-full.png" --out "$bundle/Contents/Resources/thum
 sips -z 464 720 "$out/thumbnail-full.png" --out "$bundle/Contents/Resources/thumbnail@2x.png" >/dev/null
 rm -f "$out/thumbnail-full.png"
 
-# The icon Finder shows for the bundle: the sign in miniature, in every size an .icns holds.
+# The bundle's icon: the sign in miniature, in every size an .icns holds. Finder shows it once
+# it has been attached to an installed copy (--install does that).
 iconset="$out/MetroSign.iconset"
 rm -rf "$iconset" && mkdir -p "$iconset"
 (cd "$root" && node tools/make-icons.mjs --mac-icon "$out/icon-1024.png")
@@ -67,5 +68,8 @@ if [ "${1:-}" = "--install" ]; then
   mkdir -p "$dest"
   rm -rf "$dest/MetroSign.saver"
   cp -R "$bundle" "$dest/"
+  # Finder shows the bundle's icon only if it is attached to the installed copy (see set-icon.swift).
+  swiftc -swift-version 5 -O "$here/set-icon.swift" -o "$out/set-icon"
+  "$out/set-icon" "$dest/MetroSign.saver" "$dest/MetroSign.saver/Contents/Resources/MetroSign.icns" || echo "the Finder icon could not be set"
   echo "installed to $dest/MetroSign.saver"
 fi
