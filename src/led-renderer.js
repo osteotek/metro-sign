@@ -1,15 +1,5 @@
 // Draws a Framebuffer as a matrix of LED dots on a canvas, with a soft bloom layer on top.
 
-/**
- * Dark gap between neighbouring LED dots, in device pixels, for a pitch in device pixels.
- * Normally a fifth of the pitch. `wide` makes it two fifths: on a phone a fifth is one or two
- * physical pixels, too thin to see, and the text would look solid instead of made of lights.
- */
-export function dotGap(pitch, wide = false) {
-  if (pitch < 3) return 0; // too small for dots at all: solid squares
-  return Math.max(1, Math.round(pitch * (wide ? 0.4 : 0.2)));
-}
-
 export class LedRenderer {
   /**
    * canvas: main canvas; bloom: a second canvas stacked on it (CSS blurs and screen-blends it);
@@ -23,7 +13,6 @@ export class LedRenderer {
     this.palette = palette;
     this.seams = seams;
     this.pitch = 0;
-    this.wide = false;
     this.last = null;
   }
 
@@ -33,11 +22,10 @@ export class LedRenderer {
     this.last = null;
   }
 
-  /** pitch: device pixels per LED (integer); wide: draw the wider gaps between dots (see dotGap). */
-  resize(pitch, wide = false) {
-    if (pitch === this.pitch && wide === this.wide) return;
+  /** pitch: device pixels per LED (integer). */
+  resize(pitch) {
+    if (pitch === this.pitch) return;
     this.pitch = pitch;
-    this.wide = wide;
     this.canvas.width = this.cols * pitch;
     this.canvas.height = this.rows * pitch;
     // The bloom layer only needs to be coarse: CSS stretches and blurs it.
@@ -59,7 +47,7 @@ export class LedRenderer {
       g.fillRect(0, 0, p, p);
       return c;
     }
-    const gap = dotGap(p, this.wide);
+    const gap = Math.max(1, Math.round(p * 0.2));
     const size = p - gap;
     const off = Math.floor(gap / 2);
     g.beginPath();

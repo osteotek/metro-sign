@@ -40,9 +40,7 @@ The choice is also remembered in the browser, so opening the page without a stat
 
 ## On a phone
 
-The sign sizes itself to the screen. Held sideways, a phone shows it upright. Held upright, a touch screen shows it lying on its side, filling the screen, so you read it by turning the phone; `?rotate=0` keeps it upright and small instead. On phones the LEDs are drawn with wider gaps, so the matrix stays visible at that size, and with a stronger glow to make up for the smaller dots.
-
-To use a phone as the sign, add the page to the home screen ("Add to Home Screen" in Safari, "Install app" in Chrome): it then opens full screen without browser bars, and on Android in landscape. The page asks the browser to keep the screen on while it is showing; `?awake=0` turns that off. On a small screen the station chooser fills the whole screen, and the hidden button keeps a fingertip-sized tap area.
+The sign sizes itself to the screen in either orientation; landscape suits its shape. To use a phone as the sign, add the page to the home screen ("Add to Home Screen" in Safari, "Install app" in Chrome): it then opens full screen without browser bars, and on Android in landscape. The page asks the browser to keep the screen on while it is showing; `?awake=0` turns that off. On a small screen the station chooser fills the whole screen, and the hidden button keeps a fingertip-sized tap area.
 
 This was checked in Chrome's phone emulation, not on a physical phone.
 
@@ -65,7 +63,6 @@ Set these as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovn
 | `tint` | `white` | `camera` gives the lilac cast phone cameras record |
 | `seams` | off | `1` draws faint joints between the 64 × 32 LED modules |
 | `awake` | on | `0` lets the screen dim and lock as usual |
-| `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
 | `live` | off | `1` takes arrival times from the metro API through `server.mjs` |
 | `platform` | — | With `live`: the station the sign hangs at (Russian name), if not the default neighbour |
 | `fixed` | — | Freeze the countdown: `01:34`, or `none` for the arrival screen |
@@ -79,7 +76,6 @@ server.mjs               serves the page and proxies live arrivals
 manifest.webmanifest     home-screen app settings; icons/ are drawn by tools/make-icons.mjs
 src/framebuffer.js       the LED matrix as palette indices
 src/led-renderer.js      framebuffer → canvas dots and bloom
-src/layout.js            how many pixels each LED gets on a given screen
 src/screens.js           where everything goes on the matrix
 src/sim.js               train schedule, language alternation, clock
 src/live.js              live-arrivals client: polls the proxy, corrects the simulation

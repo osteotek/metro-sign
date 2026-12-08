@@ -44,16 +44,6 @@ body {
   cursor: pointer;
 }
 
-/*
- * On an upright phone the sign lies on its side, top towards the right edge, and is read by
- * turning the phone. The margins swap the box's footprint to match what is drawn, so it still
- * centres and never makes the page wider than the screen.
- */
-.sign--rotated {
-  transform: rotate(90deg);
-  margin: calc(75 * var(--u)) calc(-75 * var(--u));
-}
-
 /* The steel box behind the glass; its lower edge shows under the front. */
 .sign__back {
   position: absolute;
@@ -71,7 +61,7 @@ body {
   position: absolute;
   right: calc(100% - 12 * var(--u));
   top: calc(52 * var(--u));
-  width: 100vmax;
+  width: 100vw;
   height: calc(13 * var(--u));
   background: linear-gradient(#0d0d0e, #222326 55%, #0b0b0c);
 }
@@ -110,12 +100,6 @@ body {
   opacity: 0.5;
   pointer-events: none;
 }
-
-/* Phones draw smaller dots with wider gaps; a stronger glow gives back the light that costs. */
-.sign--phone #bloom {
-  opacity: 0.62;
-}
-
 
 .sign__marks {
   position: absolute;
