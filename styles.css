@@ -181,6 +181,31 @@ body {
   outline-offset: 2px;
 }
 
+/* A short message over the scene, e.g. how to get full screen where a tap cannot. */
+.hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 2;
+  width: max-content;
+  max-width: min(92vw, 520px);
+  margin: 0;
+  padding: 10px 14px;
+  transform: translateX(-50%);
+  border: 1px solid #34363b;
+  border-radius: 12px;
+  background: rgba(21, 22, 24, 0.94);
+  color: #e6e8eb;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+}
+
+.hint[hidden] {
+  display: none;
+}
+
 /* ---------- Station chooser ---------- */
 
 .picker {

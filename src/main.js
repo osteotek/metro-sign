@@ -211,10 +211,48 @@ document.addEventListener('visibilitychange', () => {
   stayAwake();
 });
 document.addEventListener('pointerdown', stayAwake);
+// A tap on the sign toggles full screen. Safari on iPhone has no way for a page to do that
+// (only for video), so there the tap explains the route that does work: the home-screen app.
+const hint = document.getElementById('hint');
+let hintTimer = 0;
+
+const installed = () =>
+  navigator.standalone === true || window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+
+function showHint(text) {
+  clearTimeout(hintTimer);
+  hint.textContent = text;
+  hint.hidden = false;
+  hintTimer = setTimeout(() => (hint.hidden = true), 8000);
+}
+
 sign.addEventListener('click', () => {
-  // The browser may refuse full screen (an embedded frame, a kiosk policy); that is not an error here.
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!hint.hidden) {
+    clearTimeout(hintTimer);
+    hint.hidden = true;
+    return;
+  }
+  // Older Safari only has the webkit-prefixed names; on iPhone neither set is usable.
+  if (document.fullscreenElement ?? document.webkitFullscreenElement) {
+    (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document);
+    return;
+  }
+  const root = document.documentElement;
+  const request = root.requestFullscreen ?? root.webkitRequestFullscreen;
+  if (request && (document.fullscreenEnabled ?? document.webkitFullscreenEnabled)) {
+    // The browser may still refuse (an embedded frame, a kiosk policy); that is not an error here.
+    try {
+      Promise.resolve(request.call(root)).catch(() => {});
+    } catch {
+      // refused outright
+    }
+  } else if (!installed()) {
+    showHint(
+      /iPhone|iPod/.test(navigator.userAgent)
+        ? 'Полный экран на iPhone: «Поделиться» → «На экран „Домой“», затем откройте с иконки · Full screen on iPhone: Share → Add to Home Screen, then open it from the icon'
+        : 'Полный экран недоступен в этом браузере · Full screen is not available in this browser',
+    );
+  }
 });
 
 // The hidden button over the pictograms opens the station chooser (loaded on first use).
