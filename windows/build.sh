@@ -2,7 +2,10 @@
 # Builds the Windows screen saver. Works on macOS, Linux or Windows: it needs Node and the
 # .NET SDK, not Windows itself.
 #
-#   windows/build.sh   → windows/build/MetroSign.scr  (one self-contained file, 64-bit Windows)
+#   windows/build.sh   → windows/build/MetroSign.scr  (one file, 64-bit Windows)
+#
+# The PC it runs on needs the .NET Desktop Runtime, version 11 or later, x64:
+# https://dotnet.microsoft.com/download/dotnet/11.0
 #
 # Set VERSION (e.g. VERSION=1.4) to stamp the program with a version; releases do.
 set -eu

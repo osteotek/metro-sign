@@ -82,7 +82,11 @@ The same sign as a Windows screen saver, built the same way as the Mac one: no w
 windows/build.sh
 ```
 
-That needs Node and the .NET SDK (11 was used), and runs on macOS, Linux or Windows. It produces `windows/build/MetroSign.scr`: one self-contained 64-bit file of about 50 MB, so the PC needs no .NET installed. Copy it to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog chooses the line and station. Windows will warn that the file is from an unknown publisher, because it is not signed.
+That needs Node and the .NET SDK (11 was used), and runs on macOS, Linux or Windows. It produces `windows/build/MetroSign.scr`, one 64-bit file of about 3 MB.
+
+**Requirement on the PC: the .NET Desktop Runtime, version 11 or later, x64.** Windows does not include it. Install it once from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0) (under ".NET Desktop Runtime", the x64 installer), or directly: <https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe>. Without it the saver does not start; Windows shows a message offering to download the runtime instead.
+
+Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog chooses the line and station. Windows will warn that the file is from an unknown publisher, because it is not signed.
 
 **This has never been run on Windows.** It was built and checked on a Mac:
 
