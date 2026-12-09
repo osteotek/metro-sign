@@ -168,7 +168,7 @@ The interval clock deserves a mention on its own: it needs no fonts beyond digit
 
 - **Rotation and arrival behaviour** of the Siemens sign — needs video (section 1).
 - **The four-row board's width**, and the panel's two spare columns if it has them — milestone 1.
-- **A licence for the MTA's symbols** — the one thing left to decide before the New York sign is published (section 2). The terms themselves are read and followed.
+- **A licence for the MTA's symbols** — not applied for (section 2).
 - **Network access from a macOS screen saver** — to be tried before promising live arrivals there.
 - **Which stations to offer.** The sign only ever hung on the numbered lines (and the L). Recommended: offer those, and leave "any station" as a later option, clearly not authentic.
 - **Feed size.** 186 KB every 30 seconds is about 22 MB an hour; fine on Wi-Fi, worth a "live" switch that is off on mobile data.
@@ -193,4 +193,4 @@ Where the build departs from the plan:
 - **Fixed scenes** for testing are shared: `fixed=02:48`, `none` and `closed` mean the same thing on every sign.
 - **Added:** `DWN` as the board's downtown tag (only `UPT` was photographed), and the "…-bound / train arriving" message as an option rather than as the L line's behaviour, since it was photographed on the Queens Boulevard line.
 
-Still open from section 7: the sign's timing (needs video), network access from a macOS screen saver, and whether to publish the New York sign without a licence for the MTA's symbols. Until that last one is decided the work stays on its own branch: `main`, and with it the published page and the released screen savers, has the Moscow sign only.
+Still open from section 7: the sign's timing (needs video), and network access from a macOS screen saver. The New York sign was published on 9 December 2026 by the owner's decision, without a licence for the MTA's symbols (section 2).
