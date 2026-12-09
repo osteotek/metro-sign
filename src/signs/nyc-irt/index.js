@@ -216,7 +216,7 @@ export const nyc = {
   id: 'nyc',
   name: 'New York City Subway: countdown clock',
   groupLabel: 'Line',
-  liveHint: '(open with ?live=1 for the MTA\'s arrival times; needs server.mjs)',
+  liveHint: '(open with ?live=1 for the MTA\'s arrival times)',
   placeParams: ['line', 'station'],
   placeAnchor: 'station',
   defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },

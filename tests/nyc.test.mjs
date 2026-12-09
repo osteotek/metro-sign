@@ -2,9 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 
-import { createApp } from '../server.mjs';
 import { localParts, zoneOffset } from '../src/core/clock.js';
 import { Framebuffer } from '../src/core/framebuffer.js';
 import { optionValue, optionValues } from '../src/core/options.js';
@@ -12,6 +10,7 @@ import { SIGNS, signById } from '../src/signs/index.js';
 import { bigFigure, figure, tag, text } from '../src/signs/nyc-irt/fonts/text.js';
 import { arrivalsAt, parseFeed } from '../src/signs/nyc-irt/feed.js';
 import { nyc } from '../src/signs/nyc-irt/index.js';
+import { feedFor, startLive } from '../src/signs/nyc-irt/live.js';
 import { BOARD, BULLET, COLOR, PLATFORM, ROW, describe, drawBullet, drawScreen, fitName, idleLines, minutes, palette } from '../src/signs/nyc-irt/screens.js';
 import { ArrivalSim, DWELL } from '../src/signs/nyc-irt/sim.js';
 import { SCHEDULE } from '../src/signs/nyc-irt/schedule.js';
@@ -440,39 +439,53 @@ test('the sign shows the MTA\'s arrivals while they are under a minute old, then
   assert.equal(sign.isLive((NOW + 131) * 1000), false);
 });
 
-test('the server relays the MTA\'s feed for the platforms asked for, reading it once for everyone', async () => {
-  let requests = 0;
+test('the page reads the MTA\'s feed itself and hands the sign its platforms\' trains', async () => {
+  assert.equal(feedFor('637N'), 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs');
+  assert.equal(feedFor('L10S'), 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-l');
+  const realNow = Date.now;
+  Date.now = () => (NOW + 5) * 1000; // five seconds after the feed was made
+  const asked = [];
   let healthy = true;
-  const upstream = createServer((req, res) => {
-    requests++;
-    if (!healthy) return res.writeHead(503).end();
-    res.writeHead(200, { 'Content-Type': 'text/plain' }).end(Buffer.from(encodeFeed(FEED)));
-  });
-  await new Promise((done) => upstream.listen(0, '127.0.0.1', done));
-  let clock = (NOW + 5) * 1000;
-  const app = createServer(createApp({ api: 'http://127.0.0.1:9', mta: `http://127.0.0.1:${upstream.address().port}/feed`, now: () => clock }));
-  await new Promise((done) => app.listen(0, '127.0.0.1', done));
-  const get = (path) => fetch(`http://127.0.0.1:${app.address().port}${path}`);
+  const get = async (url) => {
+    asked.push(url);
+    return healthy ? new Response(encodeFeed(FEED)) : new Response('', { status: 503 });
+  };
+  const settled = () => new Promise((done) => setTimeout(done, 20));
   try {
-    const answer = await get('/api/nyc/arrivals?stops=637N');
-    assert.equal(answer.status, 200);
-    const body = await answer.json();
-    assert.equal(body.age, 5);
-    assert.deepEqual(body.trains.map((t) => `${t.route} ${t.destination} ${t.due - NOW}`), ['6 601 21', '5 501 249', '6X 601 300']);
-    await get('/api/nyc/arrivals?stops=637S');
-    assert.equal(requests, 1, 'the second question is answered from the same copy of the feed');
-    clock += 16_000;
-    await get('/api/nyc/arrivals?stops=637N,637S');
-    assert.equal(requests, 2, 'after 15 seconds the feed is read again');
-    for (const bad of ['', '?stops=', '?stops=../etc', '?stops=637', '?stops=637N,637S,636N,636S,635N']) assert.equal((await get(`/api/nyc/arrivals${bad}`)).status, 400, bad);
+    const sign = nyc.create({ line: '6', station: 'Bleecker St' });
+    let changes = 0;
+    const live = startLive(sign, () => changes++, get);
+    assert.match(live.text(), /^No MTA data, simulating \(637N: connecting\)$/);
+    await settled();
+    assert.deepEqual(asked, [feedFor('637N')], 'one feed, asked for once');
+    assert.equal(changes, 1);
+    assert.equal(live.status, 'live');
+    assert.equal(live.text(), "Arrival times from the MTA's feed; they may not be accurate (637N)");
+    assert.equal(sign.frame(new Framebuffer(176, 32), Date.now()).text, '6 to Pelham Bay Park, 0 min. 5 to Eastchester-Dyre Av, 4 min. 6 express to Pelham Bay Park, 4 min');
+    // The freshness counts from when the MTA made the feed, not from when the page read it.
+    Date.now = () => (NOW + 61) * 1000;
+    assert.equal(live.status, 'offline');
+    live.stop();
+    assert.equal(sign.isLive((NOW + 5) * 1000), false, 'stopping forgets the trains');
+
+    // A feed that is already more than a minute behind is not shown, and the status says why.
+    Date.now = () => (NOW + 200) * 1000;
+    const late = startLive(sign, () => {}, get);
+    await settled();
+    assert.equal(late.status, 'offline');
+    assert.equal(late.text(), "Simulating: the MTA's feed is 3 min behind (637N)");
+    late.stop();
+
+    // The feed failing is not an error for the sign: it goes on simulating.
     healthy = false;
-    clock += 16_000;
-    const failed = await get('/api/nyc/arrivals?stops=637N');
-    assert.equal(failed.status, 502);
-    assert.match((await failed.json()).error, /MTA feed answered 503/);
+    Date.now = () => (NOW + 5) * 1000;
+    const down = startLive(sign, () => {}, get);
+    await settled();
+    assert.equal(down.text(), "No MTA data, simulating (637N: the MTA's feed answered 503)");
+    assert.match(sign.frame(new Framebuffer(176, 32), Date.now()).text, / min/);
+    down.stop();
   } finally {
-    app.close();
-    upstream.close();
+    Date.now = realNow;
   }
 });
 

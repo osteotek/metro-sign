@@ -1,15 +1,13 @@
 #!/usr/bin/env node
-// Serves the signs, proxies the Moscow Metro app's car-load feed, and relays the MTA's
-// real-time subway feed for the New York sign.
+// Serves the signs and proxies the Moscow Metro app's car-load feed. (The New York sign's live
+// arrivals need nothing from here: the page reads the MTA's feed itself.)
 //
-//   node server.mjs            → http://127.0.0.1:8137/?live=1            (Moscow, car loads)
-//                                http://127.0.0.1:8137/?sign=nyc&live=1   (New York, real arrivals)
+//   node server.mjs            → http://127.0.0.1:8137/?live=1
 //
 // Environment:
 //   PORT, HOST   where to listen (default 8137 on 127.0.0.1)
 //   METRO_API    upstream base URL (default https://prodapp.mosmetro.ru/api)
 //   METRO_UA     User-Agent sent upstream (default identifies this project)
-//   MTA_FEED     the MTA's real-time feed for the numbered lines (default below)
 // If the upstream certificate is not trusted on this machine, point Node's own
 // NODE_EXTRA_CA_CERTS at the missing CA file; certificate checks are never switched off here.
 //
@@ -31,7 +29,6 @@
 // (40 methods on 2026-12-08, none with arrival times; GET {api}/stations/v1/wagons is the same
 // feed for the whole network in one answer).
 
-import { arrivalsAt, parseFeed } from './src/signs/nyc-irt/feed.js';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -41,12 +38,6 @@ import { fileURLToPath } from 'node:url';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_TTL_MS = 6 * 60 * 60 * 1000;
 const ARRIVALS_TTL_MS = 5000;
-// The MTA's terms for its feeds do not allow an app to hand the data to its users straight from
-// the MTA's servers: it has to be fetched to another server, which the app then asks. That is
-// this one. The MTA rebuilds its feed about every 15 seconds; one copy is kept that long and
-// shared by everyone asking, so its servers see one request however many signs are open.
-const MTA_TTL_MS = 15_000;
-const MTA_FEED = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs';
 const REMEMBER_MS = 30 * 60 * 1000; // how long a train counts as already seen on a stretch
 const KEEP_MS = 5 * 60 * 1000; // how long a train stays on show after the feed last named it
 const UPSTREAM_TIMEOUT_MS = 8000;
@@ -162,14 +153,12 @@ export function pickTrain(wagons, station, from) {
 export function createApp({
   api = process.env.METRO_API ?? 'https://prodapp.mosmetro.ru/api',
   userAgent = process.env.METRO_UA ?? 'metro-sign/1.0 (personal countdown display)',
-  mta = process.env.MTA_FEED ?? MTA_FEED,
   root = ROOT,
   now = () => Date.now(),
 } = {}) {
   let schema = null; // { at, value }
   const wagons = new Map(); // feed station number → { at, value }
   const shown = new Map(); // stretch → the train on show for it, and the trains named for it lately (see settle)
-  let subway = null; // { at, feed }: the MTA's feed as last read
 
   async function upstream(path) {
     let response;
@@ -255,40 +244,6 @@ export function createApp({
     return [200, { ...body, train: train.id, cars: train.cars }];
   }
 
-  /** The MTA's feed for the numbered lines, read at most once every MTA_TTL_MS. */
-  async function getSubway() {
-    if (subway && now() - subway.at <= MTA_TTL_MS) return subway;
-    let response;
-    try {
-      response = await fetch(mta, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-    } catch (error) {
-      throw new UpstreamError(`MTA feed unreachable (${error.cause?.code ?? error.cause?.message ?? error.name})`);
-    }
-    if (!response.ok) throw new UpstreamError(`MTA feed answered ${response.status}`);
-    let feed;
-    try {
-      feed = parseFeed(new Uint8Array(await response.arrayBuffer()));
-    } catch {
-      throw new UpstreamError('MTA feed could not be read');
-    }
-    if (!feed.timestamp) throw new UpstreamError('MTA feed could not be read');
-    subway = { at: now(), feed };
-    return subway;
-  }
-
-  /**
-   * /api/nyc/arrivals?stops=635N,635S → the trains due at those platforms, soonest first:
-   * { trains: [{ route, destination, direction, due }], age } — destination a stop id, due in
-   * epoch seconds, age the seconds since the MTA made the feed these come from.
-   */
-  async function handleArrivals(query) {
-    const stops = (query.get('stops') ?? '').split(',').filter((stop) => /^[A-Z0-9]{3}[NS]$/.test(stop));
-    if (!stops.length || stops.length > 4) return [400, { error: 'stops must be one to four platform ids such as 635N' }];
-    const { feed } = await getSubway();
-    const seconds = Math.floor(now() / 1000);
-    return [200, { trains: arrivalsAt(feed, stops, seconds).slice(0, 12), age: Math.max(0, seconds - feed.timestamp) }];
-  }
-
   async function serveFile(pathname, res, headOnly) {
     let relative;
     try {
@@ -326,10 +281,9 @@ export function createApp({
   return async function app(req, res) {
     const url = new URL(req.url, 'http://localhost');
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'GET only' });
-    const handler = { '/api/train': handleTrain, '/api/nyc/arrivals': handleArrivals }[url.pathname];
-    if (handler) {
+    if (url.pathname === '/api/train') {
       try {
-        const [status, body] = await handler(url.searchParams);
+        const [status, body] = await handleTrain(url.searchParams);
         send(res, status, body);
       } catch (error) {
         if (!(error instanceof UpstreamError)) console.error(error);
@@ -346,6 +300,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 8137);
   const host = process.env.HOST ?? '127.0.0.1';
   createServer(createApp()).listen(port, host, () => {
-    console.log(`Metro sign: http://${host}:${port}/   with car loads from the metro: http://${host}:${port}/?live=1   New York with real arrivals: http://${host}:${port}/?sign=nyc&live=1`);
+    console.log(`Metro sign: http://${host}:${port}/   with car loads from the metro: http://${host}:${port}/?live=1`);
   });
 }

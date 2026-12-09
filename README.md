@@ -1,6 +1,6 @@
 # Metro signs
 
-**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc)
+**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc) · [with live arrivals](https://osteotek.github.io/metro-sign/?sign=nyc&live=1)
 
 ![The sign showing a countdown to the next train towards Народное Ополчение](docs/screenshot.png)
 
@@ -9,7 +9,7 @@ Platform signs of metro systems, redrawn LED by LED as a web page and as screen 
 - **Moscow Metro**: the countdown board of the Bolshaya Koltsevaya Line, a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
 - **New York City Subway**: the LED countdown clock of the numbered lines, a 176 × 32 matrix with the next trains, their route bullets and the minutes to each; also the four-row board at fare control and the L line's own sign. [More below](#the-new-york-sign).
 
-Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Optional live modes use real data through `server.mjs`: real arrival times in New York; in Moscow only how full the cars are, because the metro's feed turned out to have no arrival times.
+Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Optional live modes use real data: in New York the MTA's arrival times, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
 
 Each sign is one folder under `src/signs/`, and the page and both screen savers know nothing about any one of them, so another city is another folder ([how](#adding-a-sign)).
 
@@ -21,7 +21,7 @@ The page uses ES modules, so it has to be served over HTTP rather than opened as
 node server.mjs
 ```
 
-Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works if you don't want live data.
+Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works; only Moscow's live car loads need `server.mjs`.
 
 To change sign, open the chooser (the hidden button at the middle of the sign's lower edge) and pick it under Settings, or put `?sign=nyc` or `?sign=moscow` in the address. Each sign keeps its own station and settings, and the page remembers which one was open last.
 
@@ -115,13 +115,12 @@ Open the chooser from the middle of the sign's lower edge. It lists the seven li
 
 ### Live arrivals
 
-Open <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 15 seconds the page asks `server.mjs` for the trains due at the sign's platforms, and the server reads them from the MTA's real-time feed (GTFS-realtime; no key is needed for the subway). The sign then shows those trains and counts them down itself between answers. The chooser's status line says which it is showing.
+Add `live=1`: <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 30 seconds the page reads the MTA's real-time feed itself (GTFS-realtime; no key is needed for the subway, and any page may read it), picks out the trains due at the sign's platforms, and counts them down between readings. It needs no server, so it works on the published page too. The chooser's status line says whether the trains on show are the MTA's or simulated.
 
-How this works follows the [MTA's terms for its data feeds](https://www.mta.info/developers/terms-and-conditions) (updated 13 March 2024, read 9 December 2026):
-
-- **It needs `server.mjs`.** The terms do not allow an app to hand the data to its users straight from the MTA's servers; it has to be fetched to another server first. So the page never asks the MTA itself, and on the published page (GitHub Pages, which has no server of its own) the trains are simulated. As a side effect the MTA sees one request every 15 seconds however many signs are open, and the page fetches about a kilobyte instead of the 190 KB feed.
-- **Nothing over a minute old.** The terms ask that data more than a minute behind be marked as possibly not real time. A platform sign has nowhere to say so, so it shows the MTA's trains only while the feed they came from is under a minute old, and simulated ones otherwise.
-- **No promise.** The times are the MTA's predictions as this server fetched them; they may not be accurate, complete or timely, and the MTA does not endorse or license this project.
+- **Data use:** the feed is about 190 KB for the numbered lines (32 KB for the L), so live mode fetches some 22 MB an hour.
+- **Nothing over a minute old.** The [MTA's terms for its feeds](https://www.mta.info/developers/terms-and-conditions) (updated 13 March 2024, read 9 December 2026) ask that data more than a minute behind be marked as possibly not real time. A platform sign has nowhere to say so, so it shows the MTA's trains only while their feed is under a minute old, and simulated ones otherwise.
+- **No promise.** The times are the MTA's predictions; they may not be accurate, complete or timely, and the MTA does not endorse or license this project.
+- **Where this departs from those terms.** They ask that an app fetch the data to a server of its own and serve its users from there, not straight from the MTA's servers. This page reads the feed directly, by the owner's choice: that is what makes live arrivals work without a server.
 
 The screen savers always simulate.
 
@@ -206,7 +205,7 @@ All of these work as URL parameters; those marked with a sign belong to it alone
 | `seams` | off | `1` draws faint joints between the LED modules |
 | `awake` | on | `0` lets the screen dim and lock as usual |
 | `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
-| `live` | off | `1` takes live data through `server.mjs` |
+| `live` | off | `1` shows live data: New York's arrival times straight from the MTA, Moscow's car loads through `server.mjs` |
 | `fixed` | — | Freeze the sign: `01:34` (the next train that far away), `none` (a train at the platform), or `closed` (no trains) |
 | `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
 
@@ -244,7 +243,7 @@ All of these work as URL parameters; those marked with a sign belong to it alone
 
 ```
 index.html, styles.css   the page; the housing's sizes come from the sign
-server.mjs               serves the page, proxies Moscow's car-load feed, relays New York's arrivals
+server.mjs               serves the page and proxies Moscow's car-load feed
 feed-numbers.json        the Moscow feed's own station numbers, as far as they are worked out
 manifest.webmanifest     home-screen app settings; icons/ are drawn by tools/make-icons.mjs
 sw.js                    service worker: keeps a copy of the page for use without a connection
