@@ -381,7 +381,7 @@ test("the sign shows TfL's arrivals for two minutes after they were fetched, the
   // TfL lists nothing for some platforms (what leaves a terminus, for one): the sign then simulates.
   sign.setTrains([], now);
   assert.equal(sign.isLive(t0), false);
-  assert.match(sign.frame(fb, t0).text, /^1 .+, \d+ mins?\. 2 /);
+  assert.match(sign.frame(fb, t0).text, /^1 [^.]+\. 2 [^.]+\. /, 'simulated trains again');
   // Another platform forgets them; a frozen sign never shows them.
   sign.apply({ direction: 'inbound' });
   assert.equal(sign.isLive(t0), false);
