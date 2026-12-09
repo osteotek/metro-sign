@@ -41,8 +41,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_TTL_MS = 6 * 60 * 60 * 1000;
 const ARRIVALS_TTL_MS = 5000;
-// The MTA rebuilds its feed about every 15 seconds; one copy is kept that long and shared by
-// everyone asking, so its servers see one request however many signs are open.
+// The MTA's terms for its feeds do not allow an app to hand the data to its users straight from
+// the MTA's servers: it has to be fetched to another server, which the app then asks. That is
+// this one. The MTA rebuilds its feed about every 15 seconds; one copy is kept that long and
+// shared by everyone asking, so its servers see one request however many signs are open.
 const MTA_TTL_MS = 15_000;
 const MTA_FEED = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs';
 const REMEMBER_MS = 30 * 60 * 1000; // how long a train counts as already seen on a stretch

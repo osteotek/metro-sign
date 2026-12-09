@@ -418,7 +418,7 @@ test('the MTA\'s feed is read without a library', () => {
   assert.throws(() => parseFeed(new Uint8Array([0x0b, 0x01])), /wire type/);
 });
 
-test('the sign shows real arrivals while they are fresh, then goes back to simulated ones', () => {
+test('the sign shows the MTA\'s arrivals while they are under a minute old, then goes back to simulated ones', () => {
   const sign = nyc.create({ line: '6', station: 'Bleecker St' });
   const fb = new Framebuffer(176, 32);
   assert.equal(sign.isLive(NOW * 1000), false);
@@ -426,9 +426,14 @@ test('the sign shows real arrivals while they are fresh, then goes back to simul
   assert.equal(sign.isLive(NOW * 1000), true);
   assert.equal(sign.frame(fb, NOW * 1000).text, '6 to Pelham Bay Park, 0 min. 5 to Eastchester-Dyre Av, 4 min. 6 express to Pelham Bay Park, 5 min');
   // It counts the same trains down by itself between answers.
-  assert.equal(sign.frame(fb, (NOW + 70) * 1000).text, '5 to Eastchester-Dyre Av, 2 min. 6 express to Pelham Bay Park, 3 min');
-  assert.equal(sign.isLive((NOW + 121) * 1000), false, 'two minutes without an answer');
-  assert.notEqual(sign.frame(fb, (NOW + 121) * 1000).text, '', 'simulated again');
+  assert.equal(sign.frame(fb, (NOW + 55) * 1000).text, '5 to Eastchester-Dyre Av, 3 min. 6 express to Pelham Bay Park, 4 min');
+  // The MTA's terms: data more than a minute behind must not pass for real time.
+  assert.equal(sign.isLive((NOW + 60) * 1000), true);
+  assert.equal(sign.isLive((NOW + 61) * 1000), false, 'a minute after the feed was made');
+  assert.doesNotMatch(sign.frame(fb, (NOW + 61) * 1000).text, /^5 to Eastchester-Dyre Av, 3 min\. 6 express/, 'simulated again');
+  // A feed that was already old when it was read is never shown.
+  sign.setTrains(arrivalsAt(parseFeed(encodeFeed(FEED)), sign.platforms, NOW), NOW - 90);
+  assert.equal(sign.isLive(NOW * 1000), false);
   sign.setTrains([], NOW + 130);
   assert.match(sign.frame(fb, (NOW + 131) * 1000).text, /(a|p)\.m\.$/, 'the feed has no trains at all: the date and time');
   sign.setTrains(null);

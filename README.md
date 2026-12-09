@@ -115,9 +115,13 @@ Open the chooser from the middle of the sign's lower edge. It lists the seven li
 
 ### Live arrivals
 
-Open <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 30 seconds the page asks `server.mjs` for the trains due at the sign's platforms, and the server reads them from the MTA's real-time feed (GTFS-realtime; no key is asked for). The sign then shows the real trains and counts them down itself between answers. If the answers stop, it goes back to simulated trains after two minutes, and the chooser's status line says which it is showing.
+Open <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 15 seconds the page asks `server.mjs` for the trains due at the sign's platforms, and the server reads them from the MTA's real-time feed (GTFS-realtime; no key is needed for the subway). The sign then shows those trains and counts them down itself between answers. The chooser's status line says which it is showing.
 
-Live arrivals need `server.mjs`: on the published page (GitHub Pages) the trains are simulated. The feed can be read from a browser directly, but an older version of the MTA's terms forbade handing its data to users straight from its servers, and I could not read the current terms (mta.info refuses automated requests). Going through the server also means the MTA sees one request every 15 seconds however many signs are open, and the page fetches about a kilobyte instead of the 190 KB feed.
+How this works follows the [MTA's terms for its data feeds](https://www.mta.info/developers/terms-and-conditions) (updated 13 March 2024, read 9 December 2026):
+
+- **It needs `server.mjs`.** The terms do not allow an app to hand the data to its users straight from the MTA's servers; it has to be fetched to another server first. So the page never asks the MTA itself, and on the published page (GitHub Pages, which has no server of its own) the trains are simulated. As a side effect the MTA sees one request every 15 seconds however many signs are open, and the page fetches about a kilobyte instead of the 190 KB feed.
+- **Nothing over a minute old.** The terms ask that data more than a minute behind be marked as possibly not real time. A platform sign has nowhere to say so, so it shows the MTA's trains only while the feed they came from is under a minute old, and simulated ones otherwise.
+- **No promise.** The times are the MTA's predictions as this server fetched them; they may not be accurate, complete or timely, and the MTA does not endorse or license this project.
 
 The screen savers always simulate.
 
@@ -129,7 +133,7 @@ The screen savers always simulate.
 - **Timing is not measured.** Every source is a still photo or prose. Five seconds a turn on the second row comes from one reader's comment; whether the red row also flashes, and how long `0min` stays, are not known.
 - **Abbreviations:** `Flatbush Av-Bklyn Col` and `Brooklyn Bridge` are as photographed; the other shortenings follow the same pattern.
 - **The L line's sign** uses this project's New York face; the real one's lettering is heavier. What it does as a train arrives is not known, so nothing changes.
-- **The route bullets are the MTA's trademarks.** They are drawn here to reproduce a sign, with no claim to them.
+- **The route bullets are the MTA's symbols.** The MTA's [licensing page](https://www.mta.info/developers/licensing-info) says its logos, maps and symbols need a licence, with no exception for free or personal use. This project has none; the bullets are drawn here, LED by LED with figures of its own, only to reproduce what the sign shows.
 
 The stations and intervals are generated from the MTA's static timetable (`node tools/build-nyc.mjs GTFS_FOLDER`, read on 9 December 2026).
 

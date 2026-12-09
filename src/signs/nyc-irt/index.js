@@ -13,7 +13,9 @@ import { LINES, STOPS } from './stations.js';
 const DEFAULT_LINE = '6';
 const DEFAULT_STATION = 'Bleecker St';
 const TURN_SECONDS = 5; // how long each following train stays on the second row, and the arriving message on the sign
-const LIVE_FOR = 120; // seconds a list of real arrivals is trusted after it was fetched
+// The MTA's terms ask that its data be marked once it is more than a minute behind. The sign
+// has nowhere to say so, so it shows the MTA's trains only while they are fresher than that.
+const LIVE_FOR = 60; // seconds after the MTA made its feed
 
 // The housing in LED pitches for a panel of the given size: a black box with a deep bezel and
 // slightly rounded corners, hung from the ceiling on two poles.
@@ -117,7 +119,7 @@ function create(raw = {}) {
   let colors = [];
   let fixed = null;
   let sim = null;
-  let live = null; // { trains: [{ route, destination, direction, due }], at: epoch seconds } from the MTA's feed
+  let live = null; // { trains: [{ route, destination, direction, due }], at } from the MTA's feed, made at `at` (epoch seconds)
 
   function apply(next) {
     raw = next;
@@ -186,11 +188,11 @@ function create(raw = {}) {
     get frozen() {
       return fixed !== null;
     },
-    /** Real arrivals for the platforms, from feed.js's arrivalsAt(), fetched at `at` (epoch seconds); null to forget them. */
+    /** The MTA's arrivals for the platforms, from feed.js's arrivalsAt(), out of a feed made at `at` (epoch seconds); null to forget them. */
     setTrains(trains, at) {
       live = trains ? { trains, at } : null;
     },
-    /** Whether the trains on show are the real ones. */
+    /** Whether the trains on show are the MTA's. */
     isLive(nowMs) {
       return !fixed && live !== null && Math.floor(nowMs / 1000) - live.at <= LIVE_FOR;
     },
@@ -214,7 +216,7 @@ export const nyc = {
   id: 'nyc',
   name: 'New York City Subway: countdown clock',
   groupLabel: 'Line',
-  liveHint: '(open with ?live=1 for the MTA\'s real arrivals; needs server.mjs)',
+  liveHint: '(open with ?live=1 for the MTA\'s arrival times; needs server.mjs)',
   placeParams: ['line', 'station'],
   placeAnchor: 'station',
   defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },

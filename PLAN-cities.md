@@ -75,8 +75,8 @@ The MTA publishes real arrival predictions, and — checked today from this mach
 
 So unlike Moscow, **live mode can technically be the real thing, with no server in between**: GitHub Pages could serve it as it is. Three things stand between "technically" and "do it":
 
-- **The MTA's terms for its feeds.** mta.info refuses automated requests, so I have not read the current page (updated March 2024), only search-result excerpts of it and of older versions. Those say the feeds are free; that an app must say so when its data is more than a minute old; and — in an older version — that an app must not hand the data to its users straight from the MTA's servers, which is exactly what a page fetching from each visitor's browser does. If that clause is still there, live mode needs `server.mjs` (or a small hosted relay) in between, as Moscow's does.
-- **The MTA's symbols.** The same excerpts say logos, maps and symbols need a licence. The route bullets are MTA trademarks, and a public page that draws them is a different matter from a screen saver on your own machines. Plenty of hobby projects do it; it is still your call, not mine.
+- **The MTA's terms for its feeds** (updated 13 March 2024; read on 9 December 2026, after this plan was first written). They say in so many words that "MTA prohibits the development of an app that would make the data available to others directly from MTA's server(s)": the data has to be downloaded to a non-MTA server, which the app's users then ask. So live mode needs `server.mjs` (or a small hosted relay) in between, as Moscow's does, and GitHub Pages alone cannot have it. They also ask that data more than a minute behind be marked as possibly not real time, and forbid suggesting that it is accurate or that the MTA is serving it. No key is needed for the subway feeds; no limit on requests is stated.
+- **The MTA's symbols.** The licensing page says: "to use our logos, maps, symbols or other intellectual property, you need to apply for a license"; a free app still needs one, though without a fee, and there is no exception for personal use. The route bullets are such symbols, and a public page or a published screen saver that draws them is a different matter from one on your own machines. Plenty of hobby projects do it; it is still your call, not mine.
 - **Network access from a macOS screen saver**, whose host process is sandboxed. To be tried.
 
 Offline, and as the fallback when the feed fails, trains are simulated as now. New York needs more from the simulator than Moscow did: several services on one platform, each with its own destination and interval, and no closing time (the subway runs all night, at about 20 minutes apart). The static schedule can be boiled down to a small table of that per platform, the way `tools/build-hours.mjs` does for Moscow.
@@ -168,7 +168,7 @@ The interval clock deserves a mention on its own: it needs no fonts beyond digit
 
 - **Rotation and arrival behaviour** of the Siemens sign — needs video (section 1).
 - **The four-row board's width**, and the panel's two spare columns if it has them — milestone 1.
-- **MTA terms of use** — someone has to read <https://www.mta.info/developers/terms-and-conditions> in a browser. It decides whether live arrivals may come straight from the MTA or must go through a relay, and what the page must say about the data and the route symbols (section 2). The key requirement may also be enforced later.
+- **A licence for the MTA's symbols** — the one thing left to decide before the New York sign is published (section 2). The terms themselves are read and followed.
 - **Network access from a macOS screen saver** — to be tried before promising live arrivals there.
 - **Which stations to offer.** The sign only ever hung on the numbered lines (and the L). Recommended: offer those, and leave "any station" as a later option, clearly not authentic.
 - **Feed size.** 186 KB every 30 seconds is about 22 MB an hour; fine on Wi-Fi, worth a "live" switch that is off on mobile data.
@@ -184,7 +184,7 @@ Milestones 0 to 8 are implemented; `README.md` says how to run and check it. Wha
 
 Where the build departs from the plan:
 
-- **Live arrivals go through `server.mjs`**, not straight from the browser to the MTA. The terms question in section 2 is still open, so the page takes the reading of them that cannot be wrong; it costs live mode on GitHub Pages. Reading the feed in the browser instead is a few lines in `src/signs/nyc-irt/live.js` (`feed.js` already runs there).
+- **Live arrivals go through `server.mjs`**, not straight from the browser to the MTA: the MTA's terms require it (section 2), so there is no live mode on GitHub Pages. For the same terms the sign shows the MTA's trains only while their feed is under a minute old, and the status line makes no promise about them.
 - **The screen savers do not have live arrivals.** Whether a macOS screen saver may use the network was never tried.
 - **Glyphs were sampled with care only for the letters named in `fonts/text.js`**; the grid sampler's output for the rest of the 59 St board was too noisy under the glass's reflections to use as it came, and was read by eye.
 - **The board's width** was not measured after all: 272 columns is its 263 columns of content plus a margin.
@@ -193,4 +193,4 @@ Where the build departs from the plan:
 - **Fixed scenes** for testing are shared: `fixed=02:48`, `none` and `closed` mean the same thing on every sign.
 - **Added:** `DWN` as the board's downtown tag (only `UPT` was photographed), and the "…-bound / train arriving" message as an option rather than as the L line's behaviour, since it was photographed on the Queens Boulevard line.
 
-Still open from section 7: the sign's timing (needs video), the MTA's terms, and network access from a macOS screen saver.
+Still open from section 7: the sign's timing (needs video), network access from a macOS screen saver, and whether to publish the New York sign without a licence for the MTA's symbols. Until that last one is decided the work stays on its own branch: `main`, and with it the published page and the released screen savers, has the Moscow sign only.
