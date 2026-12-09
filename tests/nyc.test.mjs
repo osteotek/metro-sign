@@ -34,7 +34,7 @@ const draw = (view, size = PLATFORM) => {
 // ----- What every sign provides -----
 
 test('every sign is a module of the same shape, and draws inside its own panel', () => {
-  assert.deepEqual(SIGNS.map((s) => s.id), ['moscow', 'nyc', 'london']);
+  assert.deepEqual(SIGNS.map((s) => s.id), ['moscow', 'nyc', 'london', 'berlin']);
   assert.equal(signById('nyc'), nyc);
   assert.equal(signById('nowhere'), SIGNS[0], 'an unknown sign is the first one');
   for (const sign of SIGNS) {
@@ -43,7 +43,7 @@ test('every sign is a module of the same shape, and draws inside its own panel',
     assert.ok(groups.some((g) => g.id === sign.defaultPlace.group && g.stations.some((s) => s.name === sign.defaultPlace.station)), `${sign.id}: its default station is on the list`);
     assert.ok(sign.placeParams.includes(sign.placeAnchor));
     for (const option of sign.options) {
-      assert.ok(option.key && option.label && ['choice', 'check'].includes(option.kind), `${sign.id}.${option.key}`);
+      assert.ok(option.key && option.label && ['choice', 'check', 'text'].includes(option.kind), `${sign.id}.${option.key}`);
       assert.equal(optionValue(option, {}), option.default, `${sign.id}.${option.key} defaults`);
       if (option.kind === 'choice') assert.ok(option.choices.some(([value]) => value === option.default));
     }

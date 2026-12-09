@@ -133,6 +133,16 @@ jobs:
           $out
           if (-not (($out -join "`n") -match "taken by the sign")) { throw "the sign did not take TfL's real arrivals" }
 
+      # And for the Berlin sign's departures, from an unofficial service that may be away.
+      - name: Fetch Berlin's real departures with the saver's own code
+        continue-on-error: true
+        run: |
+          $env:LIVE = "1"
+          $env:SETTINGS = "Sign=berlin;Berlin.live=1;Berlin.line=U5;Berlin.station=Alexanderplatz;Berlin.track=2"
+          $out = dotnet windows/MetroSign.Render/bin/Release/net11.0/MetroSign.Render.dll "$env:RUNNER_TEMP/live-berlin.png" 1400 660 run
+          $out
+          if (-not (($out -join "`n") -match "taken by the sign")) { throw "the sign did not take Berlin's real departures" }
+
       - name: Keep the pictures of the screen
         if: always()
         uses: actions/upload-artifact@v7

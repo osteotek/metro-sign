@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { ArrivalSim } from '../src/core/arrival-sim.js';
 import { localParts, zoneOffset } from '../src/core/clock.js';
 import { Framebuffer } from '../src/core/framebuffer.js';
-import { arrivalsFrom, feedFor, textFromBytes } from '../src/signs/london-tube/feed.js';
+import { textFromBytes } from '../src/core/utf8.js';
+import { arrivalsFrom, feedFor } from '../src/signs/london-tube/feed.js';
 import { central, clock, small, tall } from '../src/signs/london-tube/fonts/text.js';
 import { london } from '../src/signs/london-tube/index.js';
 import { startLive } from '../src/signs/london-tube/live.js';
@@ -463,9 +464,9 @@ test('the savers show the London sign from their stored settings, and can fetch 
   assert.equal(shown.options[1].value, 'inbound');
   assert.match(shown.options[0].choices[1].label, /Powered by TfL Open Data/);
   // Another line chosen in the dialog: the same choices in that line's words.
-  const words = saver.wording('london', 'central');
-  assert.match(words.direction.outbound, /^Eastbound, towards /);
-  assert.deepEqual(Object.keys(words.direction), ['outbound', 'inbound']);
+  const words = saver.wording('london', 'central', 'Mile End');
+  assert.match(words.direction[0].label, /^Eastbound, towards /);
+  assert.deepEqual(words.direction.map((choice) => choice.value), ['outbound', 'inbound']);
   assert.deepEqual(Object.keys(saver.wording('moscow', '1')).sort(), saver.dialog({}, 1).options.filter((o) => o.kind === 'choice').map((o) => o.key).sort());
   const kept = saver.storing('london', [{ group: 'central', station: 'Mile End' }, null], { direction: 'outbound', kind: 'small', brightness: '75', live: '1' });
   assert.deepEqual(kept.set, { sign: 'london', 'london.line': 'central', 'london.station': 'Mile End', 'london.direction': 'outbound', 'london.kind': 'small', 'london.brightness': '75', 'london.live': '1' });

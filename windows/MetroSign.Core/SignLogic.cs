@@ -29,6 +29,9 @@ public sealed class SignLogic
     public string Station { get; private set; } = "";
     /// <summary>True while something on the sign is moving: ask for frames often, not once a second.</summary>
     public bool Sliding { get; private set; }
+    /// <summary>The hands of the clock beside the sign, where its housing has one: polygons in LED pitches from the housing's corner.</summary>
+    public (float X, float Y)[][] Hands { get; private set; } = [];
+    private string _clockKey = "";
     /// <summary>
     /// Live data, where the settings ask for it and the sign has it: the addresses to fetch every
     /// LiveInterval seconds (see LiveFetcher) and hand to Feed. Empty otherwise.
@@ -101,7 +104,18 @@ public sealed class SignLogic
         Sliding = result.Get("sliding").AsBoolean();
         var data = result.Get("data").AsUint8Array();
         if (data.Length != leds.Length) throw new InvalidOperationException($"expected {leds.Length} LEDs, got {data.Length}");
-        if (data.AsSpan().SequenceEqual(leds)) return false;
+        // A clock's hands count as a change too, when they have moved.
+        var moved = false;
+        var clock = result.Get("clock");
+        if (clock.IsObject() && clock.AsObject().Get("key").ToString() is var key && key != _clockKey)
+        {
+            _clockKey = key;
+            _engine.SetValue("__clock", clock);
+            using var hands = JsonDocument.Parse(_engine.Evaluate("JSON.stringify(__clock.hands)").AsString());
+            Hands = hands.RootElement.EnumerateArray().Select(hand => hand.EnumerateArray().Select(p => (p[0].GetSingle(), p[1].GetSingle())).ToArray()).ToArray();
+            moved = true;
+        }
+        if (data.AsSpan().SequenceEqual(leds)) return moved;
         data.CopyTo(leds, 0);
         return true;
     }
@@ -119,17 +133,18 @@ public sealed class SignLogic
     }
 
     /// <summary>
-    /// The labels of a sign's choices as they read for one of its groups (a line), by option key
-    /// and then by value: see wording() in saver/entry.js.
+    /// A sign's choices as they are for a station, by option key, each a list of values with their
+    /// labels: see wording() in saver/entry.js.
     /// </summary>
-    public Dictionary<string, Dictionary<string, string>> Wording(string sign, string group)
+    public Dictionary<string, List<(string Value, string Label)>> Wording(string sign, string group, string station)
     {
         _engine.SetValue("__sign", sign);
         _engine.SetValue("__group", group);
-        using var labels = JsonDocument.Parse(_engine.Evaluate("JSON.stringify(MetroSign.wording(__sign, __group))").AsString());
-        return labels.RootElement.EnumerateObject().ToDictionary(
+        _engine.SetValue("__station", station);
+        using var lists = JsonDocument.Parse(_engine.Evaluate("JSON.stringify(MetroSign.wording(__sign, __group, __station))").AsString());
+        return lists.RootElement.EnumerateObject().ToDictionary(
             option => option.Name,
-            option => option.Value.EnumerateObject().ToDictionary(choice => choice.Name, choice => choice.Value.GetString() ?? ""));
+            option => option.Value.EnumerateArray().Select(choice => (choice.GetProperty("value").GetString() ?? "", choice.GetProperty("label").GetString() ?? "")).ToList());
     }
 
     /// <summary>

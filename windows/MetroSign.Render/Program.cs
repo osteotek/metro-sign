@@ -52,7 +52,7 @@ var housingMs = clock.ElapsedMilliseconds;
 var leds = new byte[logic.Width * logic.Height];
 logic.Frame(now, leds);
 clock.Restart();
-var dirty = renderer.Update(leds);
+var dirty = renderer.Update(leds, logic.Hands);
 Console.WriteLine($"{width} × {height}: logic {logicMs} ms, housing {housingMs} ms, first frame {clock.ElapsedMilliseconds} ms, changed area {dirty.Width} × {dirty.Height}; {logic.Sign} {logic.Line} {logic.Station}; {logic.Width} × {logic.Height} LEDs; {logic.Palette.Count} colours");
 // A settings dialog's choices survive being stored and read back: the shared station, a
 // display's own, and every option as the dialog shows it.
@@ -92,7 +92,7 @@ if (int.TryParse(Environment.GetEnvironmentVariable("SOAK"), out var steps) && s
         logicTicks += clock.ElapsedTicks;
         if (!changed) { run = 0; continue; }
         clock.Restart();
-        var area = renderer.Update(leds);
+        var area = renderer.Update(leds, logic.Hands);
         drawTicks += clock.ElapsedTicks;
         pixels += (long)area.Width * area.Height;
         redraws++;

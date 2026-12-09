@@ -3,6 +3,7 @@
 //
 //   { key, kind: 'choice', label, labelRu?, default, choices: [[value, label, labelRu?], …], parse? }
 //   { key, kind: 'check',  label, labelRu?, default, on?, off? }      on/off default to '1'/'0'
+//   { key, kind: 'text',   label, labelRu?, default, max? }           a line of text, at most `max` characters
 //
 // `param` is the option's name in the page's address where it differs from `key`. `parse`
 // turns a value that is not among the choices into one the sign accepts, or null.
@@ -26,6 +27,7 @@ export function optionValue(option, raw) {
     return option.default;
   }
   const text = String(value);
+  if (option.kind === 'text') return text.replace(/\s+/g, ' ').trim().slice(0, option.max ?? 200);
   if (option.choices.some(([choice]) => choice === text)) return text;
   return option.parse?.(text) ?? option.default;
 }
@@ -46,6 +48,7 @@ export function optionsForDialog(options, values) {
     value: values[option.key],
     on: option.on ?? '1',
     off: option.off ?? '0',
+    max: option.max ?? 200,
     choices: (option.choices ?? []).map(([value, label]) => ({ value, label })),
   }));
 }

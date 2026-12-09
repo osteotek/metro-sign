@@ -4,6 +4,7 @@
 import { Framebuffer } from './core/framebuffer.js';
 import { LedRenderer } from './core/led-renderer.js';
 import { ledPitch } from './core/layout.js';
+import { pictureBits } from './core/picture.js';
 import { badgeIconURL } from './favicon.js';
 import { SIGNS, signById } from './signs/index.js';
 
@@ -12,6 +13,7 @@ const LIVE = {
   moscow: () => import('./signs/moscow-bkl/live.js'),
   nyc: () => import('./signs/nyc-irt/live.js'),
   london: () => import('./signs/london-tube/live.js'),
+  berlin: () => import('./signs/berlin-ubahn/live.js'),
 };
 
 const SIGN_KEY = 'metro-sign.sign';
@@ -89,6 +91,7 @@ const pickerDialog = document.getElementById('picker');
 const feedStatus = document.getElementById('feed-status');
 
 let housingShown = null;
+let clockKey = ''; // the time the clock's hands were last drawn for
 
 /** Sizes the housing and builds its mount and reflections from the sign's description. */
 function buildHousing() {
@@ -120,6 +123,42 @@ function buildHousing() {
     for (const [name, value] of Object.entries({ x: w.x, y: w.y, w: w.width, h: w.height })) part.style.setProperty(`--${name}`, String(value));
     part.style.background = h.led.back;
     windows.append(part);
+  }
+
+  // Words printed on the box: each a small picture, stretched into its place on the front.
+  const labels = document.getElementById('labels');
+  labels.replaceChildren();
+  for (const l of h.labels ?? []) {
+    const picture = document.createElement('canvas');
+    picture.width = l.picture.width;
+    picture.height = l.picture.height;
+    const g = picture.getContext('2d');
+    const image = g.createImageData(picture.width, picture.height);
+    const [red, green, blue] = [1, 3, 5].map((i) => parseInt(l.color.slice(i, i + 2), 16));
+    pictureBits(l.picture).forEach((bit, i) => {
+      if (bit) image.data.set([red, green, blue, 255], i * 4);
+    });
+    g.putImageData(image, 0, 0);
+    picture.className = 'sign__label';
+    for (const [name, value] of Object.entries({ x: l.x - h.front.x, y: l.y - h.front.y, w: l.width, h: l.height })) picture.style.setProperty(`--${name}`, String(value));
+    labels.append(picture);
+  }
+
+  // An analogue clock in a box of its own beside the display: the dial and its marks are drawn
+  // here once, the hands whenever a frame says they have moved.
+  const clockBox = document.getElementById('clock');
+  clockBox.hidden = !h.clock;
+  clockKey = '';
+  if (h.clock) {
+    const c = h.clock;
+    for (const [name, value] of Object.entries({ x: c.box.x, y: c.box.y, w: c.box.width, h: c.box.height })) clockBox.style.setProperty(`--${name}`, String(value));
+    clockBox.style.setProperty('--front-color', h.front.color ?? '#1B1C1F');
+    const polygon = (points) => `<polygon points="${points.map(([x, y]) => `${x - c.box.x},${y - c.box.y}`).join(' ')}" />`;
+    clockBox.innerHTML = `<svg viewBox="0 0 ${c.box.width} ${c.box.height}" aria-hidden="true">
+        <circle cx="${c.cx - c.box.x}" cy="${c.cy - c.box.y}" r="${c.radius}" fill="${c.dial}" />
+        <g fill="${c.ink}">${c.marks.map(polygon).join('')}</g>
+        <g fill="${c.ink}" id="hands"></g>
+      </svg>`;
   }
 
   const back = document.getElementById('back');
@@ -202,8 +241,13 @@ function layout() {
 /** Draws the current screen; returns true while something on it is moving. */
 function render() {
   const now = Number.isNaN(frozenAt) ? Date.now() : frozenAt;
-  const { sliding, text, lang } = instance.frame(fb, now, reducedMotion.matches);
+  const { sliding, text, lang, clock } = instance.frame(fb, now, reducedMotion.matches);
   renderer.draw(fb);
+  if (clock && clock.key !== clockKey && housingShown?.clock) {
+    clockKey = clock.key;
+    const { x, y } = housingShown.clock.box;
+    document.getElementById('hands').innerHTML = clock.hands.map((hand) => `<polygon points="${hand.map(([hx, hy]) => `${hx - x},${hy - y}`).join(' ')}" />`).join('');
+  }
   document.documentElement.lang = lang;
   document.documentElement.dataset.sign = sign.id;
   document.documentElement.dataset.feed = live ? live.status : 'simulation';
@@ -389,6 +433,13 @@ function buildSettings() {
       control = document.createElement('input');
       control.type = 'checkbox';
       label.append(control, caption);
+    } else if (option.kind === 'text') {
+      label.className = 'picker__text';
+      control = document.createElement('input');
+      control.type = 'text';
+      control.maxLength = option.max ?? 200;
+      control.spellcheck = false;
+      label.append(caption, control);
     } else {
       control = document.createElement('select');
       for (const [value, text, textRu] of option.choices) control.add(new Option(textRu ?? text, value));
@@ -401,17 +452,20 @@ function buildSettings() {
   }
 }
 
-/** A sign's settings can read differently from line to line (London's directions): their choices are worded for the line on show. */
+/**
+ * A sign's settings can read differently from line to line (London's directions) or have other
+ * choices from station to station (Berlin's platforms): their lists are made again for the
+ * station on show.
+ */
 function wordSettings() {
-  const worded = sign.optionsFor?.(instance.place.group);
+  const worded = sign.optionsFor?.(instance.place.group, instance.place.station);
   if (!worded) return;
   for (const [option, control] of controls) {
     const choices = worded.find((each) => each.key === option.key)?.choices;
     if (option.kind !== 'choice' || !choices) continue;
-    for (const [value, text, textRu] of choices) {
-      const item = [...control.options].find((o) => o.value === value);
-      if (item) item.textContent = textRu ?? text;
-    }
+    const same = control.options.length === choices.length && choices.every(([value, text, textRu], i) => control.options[i].value === value && control.options[i].textContent === (textRu ?? text));
+    if (same) continue;
+    control.replaceChildren(...choices.map(([value, text, textRu]) => new Option(textRu ?? text, value)));
   }
 }
 
@@ -421,6 +475,7 @@ function showSettings() {
   for (const [option, control] of controls) {
     const value = instance.values[option.key];
     if (option.kind === 'check') control.checked = value === (option.on ?? '1');
+    else if (option.kind === 'text') control.value = value;
     else {
       // A value set in the address that is not in the list is added to it.
       if (![...control.options].some((o) => o.value === value)) control.add(new Option(value, value));

@@ -4,7 +4,7 @@
 // copy kept here is only a fallback for when the network fails. Everything the page can ask
 // for is fetched up front, including the parts it only loads on demand (the station chooser).
 
-const CACHE = 'metro-sign-v5';
+const CACHE = 'metro-sign-v6';
 
 // Every file the page uses. tests/sign.test.mjs checks this list against the repository.
 const FILES = [
@@ -16,6 +16,7 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'src/core/analog-clock.js',
   'src/core/arrival-sim.js',
   'src/core/base64.js',
   'src/core/clock.js',
@@ -25,9 +26,22 @@ const FILES = [
   'src/core/layout.js',
   'src/core/led-renderer.js',
   'src/core/options.js',
+  'src/core/picture.js',
+  'src/core/timetable.js',
+  'src/core/utf8.js',
   'src/favicon.js',
   'src/main.js',
   'src/picker.js',
+  'src/signs/berlin-ubahn/feed.js',
+  'src/signs/berlin-ubahn/fonts/text.js',
+  'src/signs/berlin-ubahn/index.js',
+  'src/signs/berlin-ubahn/labels.js',
+  'src/signs/berlin-ubahn/live.js',
+  'src/signs/berlin-ubahn/names.js',
+  'src/signs/berlin-ubahn/schedule.js',
+  'src/signs/berlin-ubahn/screens.js',
+  'src/signs/berlin-ubahn/sim.js',
+  'src/signs/berlin-ubahn/stations.js',
   'src/signs/index.js',
   'src/signs/london-tube/feed.js',
   'src/signs/london-tube/fonts/text.js',

@@ -138,7 +138,7 @@ internal sealed class SettingsForm : Form
         Place(Controls[2], _display);
         Place(_groupCaption, _group);
         Place(Controls[6], _station);
-        foreach (var option in root.GetProperty("options").EnumerateArray().Where(o => Text(o, "kind") != "check"))
+        foreach (var option in root.GetProperty("options").EnumerateArray().Where(o => Text(o, "kind") == "choice"))
         {
             var choices = option.GetProperty("choices").EnumerateArray().ToArray();
             var values = choices.Select(c => Text(c, "value")).ToList();
@@ -156,6 +156,15 @@ internal sealed class SettingsForm : Form
             Place(caption, list);
             _optionControls.AddRange([caption, list]);
             _options.Add((Text(option, "key"), list, values.ToArray()));
+        }
+        foreach (var option in root.GetProperty("options").EnumerateArray().Where(o => Text(o, "kind") == "text"))
+        {
+            // A line of text typed in (Berlin's running text): kept as it is, with no list of values.
+            var box = new TextBox { Left = Left0, Width = FieldWidth, Text = Text(option, "value"), MaxLength = option.TryGetProperty("max", out var max) ? max.GetInt32() : 200 };
+            var caption = Caption(Text(option, "label") + ":");
+            Place(caption, box);
+            _optionControls.AddRange([caption, box]);
+            _options.Add((Text(option, "key"), box, []));
         }
         foreach (var option in root.GetProperty("options").EnumerateArray().Where(o => Text(o, "kind") == "check"))
         {
@@ -217,22 +226,26 @@ internal sealed class SettingsForm : Form
     }
 
     /// <summary>
-    /// A sign's choices can read differently from line to line (London's directions): puts the
-    /// shared station's line's wording on the lists already showing.
+    /// A sign's choices can differ from station to station: other words (London's directions) or
+    /// other choices (Berlin's platforms). Fills the lists already showing with the shared
+    /// station's, keeping what was chosen where it is still on the list.
     /// </summary>
     private void WordOptions()
     {
         if (!_worded || _logic is null || !_choices.TryGetValue(0, out var shared)) return;
         try
         {
-            var labels = _logic.Wording(_shownSign, shared.Group);
-            foreach (var (key, control, values) in _options)
+            var lists = _logic.Wording(_shownSign, shared.Group, shared.Station);
+            for (var i = 0; i < _options.Count; i++)
             {
-                if (control is not ComboBox list || !labels.TryGetValue(key, out var words)) continue;
-                var selected = list.SelectedIndex;
-                for (var i = 0; i < values.Length && i < list.Items.Count; i++)
-                    if (words.TryGetValue(values[i], out var label)) list.Items[i] = label;
-                list.SelectedIndex = selected;
+                var (key, control, values) = _options[i];
+                if (control is not ComboBox list || !lists.TryGetValue(key, out var choices)) continue;
+                var chosen = list.SelectedIndex >= 0 && list.SelectedIndex < values.Length ? values[list.SelectedIndex] : "";
+                var next = choices.Select(choice => choice.Value).ToArray();
+                list.Items.Clear();
+                list.Items.AddRange(choices.Select(choice => (object)choice.Label).ToArray());
+                list.SelectedIndex = Math.Max(0, Array.IndexOf(next, chosen));
+                _options[i] = (key, control, next);
             }
         }
         catch (Exception error)
@@ -253,6 +266,11 @@ internal sealed class SettingsForm : Form
             var values = new Dictionary<string, string>();
             foreach (var (key, control, list) in _options)
             {
+                if (control is TextBox typed)
+                {
+                    values[key] = typed.Text;
+                    continue;
+                }
                 var index = control is ComboBox combo ? combo.SelectedIndex : control is CheckBox { Checked: true } ? 1 : 0;
                 if (index >= 0 && index < list.Length) values[key] = list[index];
             }

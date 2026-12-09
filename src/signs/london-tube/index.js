@@ -5,7 +5,8 @@
 import { localParts } from '../../core/clock.js';
 import { BRIGHTNESS_OPTION, brightnessFrom, dim } from '../../core/color.js';
 import { optionValues } from '../../core/options.js';
-import { arrivalsFrom, feedFor, textFromBytes } from './feed.js';
+import { textFromBytes } from '../../core/utf8.js';
+import { arrivalsFrom, feedFor } from './feed.js';
 import { tall } from './fonts/text.js';
 import { COLORS, KINDS, PANEL, WINDOWS, describe, drawScreen } from './screens.js';
 import { ZONE, hasService, platformKey, servicesFor, simFor } from './sim.js';

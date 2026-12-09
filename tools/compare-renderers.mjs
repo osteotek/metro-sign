@@ -51,6 +51,8 @@ const SIGNS = [
   { name: 'new-york-board', page: () => 'sign=nyc&layout=board', mac: { sign: 'nyc', 'nyc.layout': 'board' }, windows: 'Sign=nyc;Nyc.layout=board' },
   { name: 'london', page: () => 'sign=london', mac: { sign: 'london' }, windows: 'Sign=london' },
   { name: 'london-central', page: () => 'sign=london&kind=central', mac: { sign: 'london', 'london.kind': 'central' }, windows: 'Sign=london;London.kind=central' },
+  { name: 'berlin', page: () => 'sign=berlin', mac: { sign: 'berlin' }, windows: 'Sign=berlin' },
+  { name: 'berlin-large', page: () => 'sign=berlin&display=large', mac: { sign: 'berlin', 'berlin.display': 'large' }, windows: 'Sign=berlin;Berlin.display=large' },
 ];
 
 /** Decodes an 8-bit RGB or RGBA PNG (not interlaced) to { width, height, channels, data }. */
