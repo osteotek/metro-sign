@@ -143,7 +143,7 @@ try
         Select(combos[0], Items(combos[0]).FindIndex(sign => sign.StartsWith("New York")), "the New York sign");
         // The dialog lays itself out again: other lines and stations, other settings and check boxes.
         var clock = Stopwatch.StartNew();
-        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 7)[3]).Contains("South Ferry")) Thread.Sleep(100);
+        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 7)[3]).Contains("Bleecker St")) Thread.Sleep(100);
         combos = Combos(dialog, 7);
         Expect(Selected(combos[0]).StartsWith("New York"), $"the sign list shows \"{Selected(combos[0])}\"");
         Expect(Children(dialog).All(c => !Text(c).StartsWith(CarsBox, StringComparison.Ordinal)), "the Moscow sign's check boxes are still there");

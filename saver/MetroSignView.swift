@@ -623,7 +623,7 @@ final class MetroSignView: ScreenSaverView {
     override var configureSheet: NSWindow? {
         loadLogic()
         sheetStored = storedValues()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
         sheet = window
         fillSheet(sign: nil)
         return window
@@ -659,13 +659,13 @@ final class MetroSignView: ScreenSaverView {
 
         content.subviews.forEach { $0.removeFromSuperview() }
         let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28)
-        window.setContentSize(NSSize(width: 480, height: height))
+        window.setContentSize(NSSize(width: 520, height: height))
         var y = height - 42
         func row(_ title: String, _ control: NSView) {
             let label = NSTextField(labelWithString: title)
             label.alignment = .right
             label.frame = NSRect(x: 16, y: y + 4, width: 110, height: 20)
-            control.frame = NSRect(x: 134, y: y, width: 326, height: 26)
+            control.frame = NSRect(x: 134, y: y, width: 366, height: 26)
             content.addSubview(label)
             content.addSubview(control)
             y -= 36
@@ -707,16 +707,16 @@ final class MetroSignView: ScreenSaverView {
             guard let key = option["key"] as? String, let on = option["on"] as? String, let off = option["off"] as? String else { continue }
             let box = NSButton(checkboxWithTitle: option["label"] as? String ?? key, target: nil, action: nil)
             box.state = option["value"] as? String == on ? .on : .off
-            box.frame = NSRect(x: 134, y: y + 4, width: 326, height: 20)
+            box.frame = NSRect(x: 134, y: y + 4, width: 366, height: 20)
             content.addSubview(box)
             y -= 28
             optionControls.append((key, box, [off, on]))
         }
         let ok = NSButton(title: "OK", target: self, action: #selector(closeSheetSaving))
-        ok.frame = NSRect(x: 374, y: 14, width: 90, height: 30)
+        ok.frame = NSRect(x: 414, y: 14, width: 90, height: 30)
         ok.keyEquivalent = "\r"
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(closeSheet))
-        cancel.frame = NSRect(x: 278, y: 14, width: 90, height: 30)
+        cancel.frame = NSRect(x: 318, y: 14, width: 90, height: 30)
         cancel.keyEquivalent = "\u{1b}"
         content.addSubview(cancel)
         content.addSubview(ok)

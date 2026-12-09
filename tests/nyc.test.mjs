@@ -330,6 +330,14 @@ test('the New York sign module: station, direction, layout, and a frozen sign fo
   const made = nyc.create({ line: '1', station: 'South Ferry', direction: 'N' });
   assert.deepEqual([made.title, made.platforms, made.panel], ['South Ferry', ['142N'], PLATFORM]);
   assert.deepEqual(nyc.create({ station: '142' }).place, { group: '1', station: 'South Ferry' }, 'a station by its stop id');
+  // South Ferry is the end of the line: trains leave uptown only, whichever way is asked for.
+  assert.deepEqual(nyc.create({ line: '1', station: 'South Ferry', direction: 'S' }).platforms, ['142N']);
+  assert.deepEqual(nyc.create({ line: '1', station: 'Van Cortlandt Park-242 St', direction: 'N' }).platforms, ['101S']);
+  assert.deepEqual(nyc.create({ line: '1', station: 'Times Sq-42 St', direction: 'S' }).platforms, ['127S']);
+  for (const line of LINES) for (const [id, name] of line.stations) {
+    const sign = nyc.create({ line: line.id, station: name, fixed: '02:48' });
+    assert.match(sign.frame(new Framebuffer(176, 32), t).text, / min/, `${name} (${id}) has trains to show`);
+  }
   assert.deepEqual(nyc.create({ line: '6', station: 'Times Sq-42 St' }).place.group, '1', 'a station on another line than the one named');
   assert.deepEqual(nyc.create({ line: 'x', station: 'Nowhere' }).place, nyc.defaultPlace);
   made.apply({ line: '1', station: 'South Ferry', direction: 'S', layout: 'board', brightness: '50' });

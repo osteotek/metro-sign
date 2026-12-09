@@ -6,6 +6,7 @@ import { BRIGHTNESS_OPTION, brightnessFrom } from '../../core/color.js';
 import { Framebuffer } from '../../core/framebuffer.js';
 import { optionValues } from '../../core/options.js';
 import { BOARD, BULLET, COLOR, PLATFORM, bulletColor, describe, drawBullet, drawScreen, palette } from './screens.js';
+import { SCHEDULE } from './schedule.js';
 import { ArrivalSim, ZONE } from './sim.js';
 import { LINES, STOPS } from './stations.js';
 
@@ -44,7 +45,7 @@ function housingFor(panel) {
 
 const OPTIONS = [
   { key: 'direction', kind: 'choice', label: 'Trains', default: 'N', choices: [['N', 'Uptown (northbound)'], ['S', 'Downtown (southbound)']] },
-  { key: 'layout', kind: 'choice', label: 'Sign', default: 'platform', choices: [['platform', 'Platform sign, two rows'], ['board', 'Fare-control board, four rows']] },
+  { key: 'layout', kind: 'choice', label: 'Layout', default: 'platform', choices: [['platform', 'Platform sign, two rows'], ['board', 'Fare-control board, four rows']] },
   { key: 'arriving', kind: 'check', label: 'Show “train arriving” as a train comes in', default: '0' },
   { ...BRIGHTNESS_OPTION, parse: (value) => (Number(value) > 0 ? String(Math.round(brightnessFrom(value) * 100)) : null) },
 ];
@@ -123,8 +124,11 @@ function create(raw = {}) {
     const before = platforms.join();
     values = optionValues(OPTIONS, raw);
     station = stationFrom(raw);
-    // A platform sign serves one direction; the board at fare control lists both.
-    platforms = values.layout === 'board' ? [`${station.id}N`, `${station.id}S`] : [`${station.id}${values.direction}`];
+    // A platform sign serves one direction; the board at fare control lists both. At the end of
+    // a line trains leave one way only, and the sign is for that way whichever was asked for.
+    const other = values.direction === 'N' ? 'S' : 'N';
+    const direction = SCHEDULE[`${station.id}${values.direction}`] || !SCHEDULE[`${station.id}${other}`] ? values.direction : other;
+    platforms = values.layout === 'board' ? [`${station.id}N`, `${station.id}S`] : [`${station.id}${direction}`];
     const size = values.layout === 'board' ? BOARD : PLATFORM;
     if (size !== panel || !housing) housing = housingFor(size);
     panel = size;
