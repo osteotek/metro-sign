@@ -16,6 +16,7 @@ import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { plainName } from '../src/signs/berlin-ubahn/names.js';
 
 const dir = process.argv[2];
 if (!dir) {
@@ -57,20 +58,6 @@ function table(name) {
   const [head, ...rows] = readFileSync(join(dir, name), 'utf8').replace(/^﻿/, '').split(/\r?\n/).filter(Boolean);
   const keys = fields(head);
   return rows.map((row) => Object.fromEntries(fields(row).map((value, i) => [keys[i], value])));
-}
-
-/** A station's or destination's name as the displays have it: "S+U Hermannstr. (Berlin)" → "Hermannstraße". */
-export function plainName(name) {
-  return name
-    .replace(/\s*\(Berlin\)/, '')
-    .replace(/^(S\+U|U|S)\s+/, '')
-    .replace(/^Berlin\s+(?=Hauptbahnhof)/, '')
-    .replace(/\s+Bhf$/, '')
-    .replace(/\bStr\.$/, 'Straße')
-    .replace(/str\.$/, 'straße')
-    .replace(/\bPl\.$/, 'Platz')
-    .replace(/pl\.$/, 'platz')
-    .trim();
 }
 
 /** The character for `count` trains in a band. */

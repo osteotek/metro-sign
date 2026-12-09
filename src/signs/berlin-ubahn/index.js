@@ -5,6 +5,8 @@ import { clockHands, clockMarks } from '../../core/analog-clock.js';
 import { localParts } from '../../core/clock.js';
 import { BRIGHTNESS_OPTION, brightnessFrom, dim } from '../../core/color.js';
 import { optionValues } from '../../core/options.js';
+import { textFromBytes } from '../../core/utf8.js';
+import { departuresFrom, feedFor } from './feed.js';
 import { bold } from './fonts/text.js';
 import { LABELS, LABEL_SCALE } from './labels.js';
 import { LARGE, ORANGE, PAUSE, SMALL, describe, drawScreen, runSeconds } from './screens.js';
@@ -87,7 +89,7 @@ function housingOf(display, track, clock) {
   return housings.get(key);
 }
 
-const TRACKS = ['1', '2', '3', '4'];
+const TRACKS = ['1', '2', '3', '4', '5', '6']; // every track number the timetable has, and the labels there are
 const lineById = (id) => LINES.find((line) => line.id === String(id ?? '').toUpperCase());
 const stationOf = (line, name) => line?.stations.find(([code, station]) => station === name || code === name);
 
@@ -271,6 +273,15 @@ function create(raw = {}) {
       live = trains ? { trains, at } : null;
     },
     isLive,
+    /** The address to fetch for live departures: what a screen saver's host asks for, every `liveInterval` seconds. */
+    get liveFeeds() {
+      return [feedFor(station.code)];
+    },
+    liveInterval: 30,
+    /** What was fetched from liveFeeds, as Uint8Arrays; nowMs is when. Throws if it cannot be read. */
+    takeFeeds(buffers, nowMs) {
+      live = { trains: departuresFrom(JSON.parse(textFromBytes(buffers[0])), station.line.id, track), at: Math.floor(nowMs / 1000) };
+    },
     /** still: nothing may move, so the running text is left out. */
     frame(fb, nowMs, still = false) {
       const text = still ? '' : values.text;
@@ -299,6 +310,8 @@ export const berlin = {
   placeParams: ['line', 'station'],
   placeAnchor: 'station',
   defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },
+  // The only source of departures that needs no key is an unofficial one (see feed.js), and the choice says so.
+  live: { label: 'Departures', simulated: 'Simulated, from the timetable', live: 'Live, from transport.rest (unofficial)', savers: true },
   // VBB's data is under CC BY 4.0, which asks that its source be named.
   credit: 'Timetable data: VBB Verkehrsverbund Berlin-Brandenburg, CC BY 4.0.',
   options: OPTIONS,
