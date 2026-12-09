@@ -10,7 +10,8 @@
 // With the environment variable SOAK=N it then steps the clock through N thirtieths of a
 // second, as the screen saver host would, and reports what the view did.
 // SETTINGS (JSON, the saver's own keys) and DISPLAY (1, 2, …) stand in for the saved settings
-// and the display the view is on.
+// and the display the view is on. With LIVE_WAIT=N, and settings that ask for live data, it
+// first waits up to N seconds for the view to fetch that data and says what the sign made of it.
 
 import AppKit
 import ScreenSaver
@@ -46,6 +47,15 @@ if args.count > 6, args[6] != "run" { view.setValue(args[6], forKey: "debugFixed
 if args.count > 7, let now = Double(args[7]) { view.setValue(NSNumber(value: now), forKey: "debugNow") }
 
 view.startAnimation()
+view.animateOneFrame()     // loads the script and applies the settings, as the host's first frame does
+if let wait = ProcessInfo.processInfo.environment["LIVE_WAIT"].flatMap({ Double($0) }), wait > 0 {
+    let deadline = Date().addingTimeInterval(wait)
+    while Date() < deadline, view.value(forKey: "debugLiveNote") as? String == "none" {
+        RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.2))
+    }
+    let note = view.value(forKey: "debugLiveNote") as? String ?? "?"
+    print("live: \(note.isEmpty ? "taken by the sign" : note)")
+}
 view.animateOneFrame()
 let started = Date()
 let selector = NSSelectorFromString("debugWritePNG:scale:")

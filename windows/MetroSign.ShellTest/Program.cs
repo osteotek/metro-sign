@@ -24,7 +24,7 @@ const string ArrivalBox = "Show “Train arrived”";
 const string HoursBox = "Follow the metro";
 const string Chosen = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Sign=moscow; Station=Сокольники";
 // Another sign keeps its settings under its own names, beside the first one's.
-const string ChosenNewYork = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=S; Nyc.layout=platform; Nyc.line=1; Nyc.station=South Ferry; Sign=nyc; Station=Сокольники";
+const string ChosenNewYork = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=S; Nyc.layout=platform; Nyc.line=1; Nyc.live=0; Nyc.station=South Ferry; Sign=nyc; Station=Сокольники";
 
 if (args.Length < 1)
 {
@@ -143,13 +143,15 @@ try
         Select(combos[0], Items(combos[0]).FindIndex(sign => sign.StartsWith("New York")), "the New York sign");
         // The dialog lays itself out again: other lines and stations, other settings and check boxes.
         var clock = Stopwatch.StartNew();
-        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 7)[3]).Contains("Bleecker St")) Thread.Sleep(100);
-        combos = Combos(dialog, 7);
+        // New York has one list more than Moscow: simulated or live arrivals, which stays on simulated here.
+        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 8)[3]).Contains("Bleecker St")) Thread.Sleep(100);
+        combos = Combos(dialog, 8);
+        Expect(Selected(combos[4]).StartsWith("Simulated"), $"arrivals are \"{Selected(combos[4])}\" before anything is chosen");
         Expect(Selected(combos[0]).StartsWith("New York"), $"the sign list shows \"{Selected(combos[0])}\"");
         Expect(Children(dialog).All(c => !Text(c).StartsWith(CarsBox, StringComparison.Ordinal)), "the Moscow sign's check boxes are still there");
         Select(combos[2], Items(combos[2]).FindIndex(line => line.StartsWith("1 ·")), "line 1");
         Select(combos[3], Items(combos[3]).IndexOf("South Ferry"), "South Ferry");
-        Select(combos[4], Items(combos[4]).FindIndex(way => way.StartsWith("Downtown")), "Downtown");
+        Select(combos[5], Items(combos[5]).FindIndex(way => way.StartsWith("Downtown")), "Downtown");
         using (var picture = Capture(RectOf(dialog))) picture.Save(Path.Combine(outDir, "settings-new-york.png"), ImageFormat.Png);
         Click(dialog, "OK");
         ExpectExit(process);
@@ -264,7 +266,7 @@ IntPtr Dialog(Process process)
 
 /// <summary>
 /// The dialog's lists, top to bottom: sign, display, line, station, then the sign's own (for the
-/// Moscow sign: time between trains, languages, brightness; for New York: direction, layout, brightness).
+/// Moscow sign: time between trains, languages, brightness; for New York: arrivals, direction, layout, brightness).
 /// </summary>
 List<IntPtr> Combos(IntPtr dialog, int expected = 7)
 {

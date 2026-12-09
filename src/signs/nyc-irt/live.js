@@ -13,13 +13,9 @@
 //     trains only while their feed is fresher than that (index.js), and simulated ones otherwise;
 //   - nothing may suggest the data is accurate or timely: the status line says so.
 
-import { arrivalsAt, parseFeed } from './feed.js';
+import { feedsFor, readFeeds } from './feed.js';
 
 const INTERVAL = 30_000;
-const FEEDS = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2F';
-
-/** The feed a platform's trains are in: the L has one of its own, the numbered lines share one. */
-export const feedFor = (platform) => `${FEEDS}${platform.startsWith('L') ? 'gtfs-l' : 'gtfs'}`;
 
 /**
  * Starts the live arrivals for a sign made by this folder's index.js; onChange is called when
@@ -32,25 +28,23 @@ export function startLive(instance, onChange, get = (url) => fetch(url, { signal
   let error = 'connecting';
   let feedAge = null; // how old the MTA's feed was when it was read, in seconds
   const platforms = instance.platforms;
-  const urls = [...new Set(platforms.map(feedFor))];
+  const urls = feedsFor(platforms);
 
   async function poll() {
     clearTimeout(timer);
     try {
-      const feeds = await Promise.all(
+      const buffers = await Promise.all(
         urls.map(async (url) => {
           const response = await get(url);
           if (!response.ok) throw new Error(`the MTA's feed answered ${response.status}`);
-          return parseFeed(new Uint8Array(await response.arrayBuffer()));
+          return new Uint8Array(await response.arrayBuffer());
         }),
       );
       if (stopped) return;
       const now = Math.floor(Date.now() / 1000);
-      const made = Math.min(...feeds.map((feed) => feed.timestamp));
-      if (!made) throw new Error("the MTA's feed could not be read");
+      const { trains, made } = readFeeds(buffers, platforms, now);
       error = null;
       feedAge = Math.max(0, now - made);
-      const trains = feeds.flatMap((feed) => arrivalsAt(feed, platforms, now)).sort((a, b) => a.due - b.due);
       instance.setTrains(trains, made);
       onChange();
     } catch (problem) {

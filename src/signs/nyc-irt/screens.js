@@ -216,8 +216,13 @@ export function drawScreen(fb, view) {
   }
 }
 
-/** How many of the trains after the next one the second row takes turns showing. */
-export const FOLLOWING = 3;
+/**
+ * How many of the trains after the next one the second row takes turns showing: five, by a
+ * designer's study of the signs (Adam Fisher-Cox), which also says a rider may wait up to 30
+ * seconds for a train to come round — six seconds a turn. (A reader's comment from 2011, before
+ * the rows were numbered, has three trains and five seconds.)
+ */
+export const FOLLOWING = 5;
 
 /** The screen in words, for screen readers: "6 to Pelham Bay Park, 2 min. 4 to Woodlawn, 5 min." */
 export function describe(view) {

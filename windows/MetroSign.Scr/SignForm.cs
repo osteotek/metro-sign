@@ -24,6 +24,7 @@ internal sealed class SignForm : Form
     private GCHandle _pixels;
     private long _lastSecond = -1;
     private Point? _mouseStart;
+    private readonly CancellationTokenSource _closing = new(); // ends the fetching of live data
 
     /// <summary>Full screen on one monitor; any key or mouse movement closes it.</summary>
     public SignForm(Rectangle screen, int display)
@@ -129,6 +130,38 @@ internal sealed class SignForm : Form
         Step();
         Invalidate();
         _timer.Start();
+        if (logic.LiveUrls.Count > 0) _ = FetchLive(logic.LiveUrls, logic.LiveInterval);
+    }
+
+    /// <summary>
+    /// Live data, where the settings ask for it: fetched off the UI thread every so often and
+    /// handed to the sign on it. Nothing here can stop the saver: without an answer the sign
+    /// simply goes on with simulated trains.
+    /// </summary>
+    private async Task FetchLive(IReadOnlyList<string> urls, int interval)
+    {
+        var cancel = _closing.Token;
+        try
+        {
+            while (!cancel.IsCancellationRequested)
+            {
+                var bodies = await Task.Run(() => LiveFetcher.FetchAsync(urls, cancel), cancel);
+                if (bodies is not null && !IsDisposed && _logic is not null)
+                {
+                    _logic.Feed(bodies, DateTimeOffset.UtcNow); // back on the UI thread here
+                    _lastSecond = -1;                            // draw it at the next tick
+                }
+                await Task.Delay(TimeSpan.FromSeconds(interval), cancel);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the saver is closing
+        }
+        catch (Exception error)
+        {
+            Program.Log(error);
+        }
     }
 
     /// <summary>Called 30 times a second; the sign changes once a second except while the train strip slides.</summary>
@@ -210,6 +243,7 @@ internal sealed class SignForm : Form
     {
         if (disposing)
         {
+            _closing.Cancel();
             _timer.Dispose();
             _parentWatch.Dispose();
             _bitmap?.Dispose();

@@ -29,6 +29,12 @@ public sealed class SignLogic
     public string Station { get; private set; } = "";
     /// <summary>True while something on the sign is moving: ask for frames often, not once a second.</summary>
     public bool Sliding { get; private set; }
+    /// <summary>
+    /// Live data, where the settings ask for it and the sign has it: the addresses to fetch every
+    /// LiveInterval seconds (see LiveFetcher) and hand to Feed. Empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> LiveUrls { get; private set; } = [];
+    public int LiveInterval { get; private set; } = 30;
 
     public SignLogic()
     {
@@ -58,6 +64,30 @@ public sealed class SignLogic
         Height = root.GetProperty("height").GetInt32();
         Housing = Housing.Parse(root.GetProperty("housing"));
         Palette = root.GetProperty("palette").EnumerateArray().Select(c => c.GetString() ?? "").ToArray();
+        LiveUrls = [];
+        if (root.TryGetProperty("live", out var live) && live.ValueKind == JsonValueKind.Object)
+        {
+            LiveUrls = live.GetProperty("urls").EnumerateArray().Select(u => u.GetString() ?? "").ToArray();
+            LiveInterval = Math.Max(10, live.GetProperty("interval").GetInt32());
+        }
+    }
+
+    /// <summary>
+    /// Hands the sign what was fetched from LiveUrls, in the same order. Returns "" if the sign took
+    /// it, or why not; either way the sign goes on.
+    /// </summary>
+    public string Feed(IReadOnlyList<byte[]> bodies, DateTimeOffset now)
+    {
+        using var buffer = new MemoryStream();
+        using (var json = new Utf8JsonWriter(buffer))
+        {
+            json.WriteStartArray();
+            foreach (var body in bodies) json.WriteBase64StringValue(body);
+            json.WriteEndArray();
+        }
+        _engine.SetValue("__bodies", Encoding.UTF8.GetString(buffer.ToArray()));
+        _engine.SetValue("__now", (double)now.ToUnixTimeMilliseconds());
+        return _engine.Evaluate("MetroSign.feed(JSON.parse(__bodies), __now)").AsString();
     }
 
     /// <summary>

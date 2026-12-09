@@ -102,7 +102,7 @@ This was checked in Chrome's phone emulation, not on a physical phone.
 
 The Siemens LED countdown clock that hangs over the platforms of the numbered lines (all but the 7), as measured on photos of real signs (`reference/new-york/SOURCES.md`, and `PLAN-cities.md` for the measurements):
 
-- **Each row is a train:** its place in the queue, the route bullet, the destination, and the minutes until it arrives. The first row is the next train; the second takes turns, five seconds each, showing the three after it.
+- **Each row is a train:** its place in the queue, the route bullet, the destination, and the minutes until it arrives. The first row is the next train; the second takes turns, six seconds each, showing the five after it.
 - **Bullets** are red for the 1, 2 and 3 and green for the 4, 5 and 6, the two line colours a red-and-green LED can make, with a diamond for the `<6>` express.
 - **An arriving train's row turns red**, all but its bullet, and stays up while the train stands at the platform.
 - **With no trains** the sign shows the date in red over the time in green, in New York time.
@@ -122,14 +122,14 @@ Trains are simulated unless you ask otherwise. To see the MTA's own arrival time
 - **No promise.** The times are the MTA's predictions; they may not be accurate, complete or timely, and the MTA does not endorse or license this project.
 - **Where this departs from those terms.** They ask that an app fetch the data to a server of its own and serve its users from there, not straight from the MTA's servers. This page reads the feed directly, by the owner's choice: that is what makes live arrivals work without a server.
 
-The screen savers always simulate.
+**In the screen savers** the same choice is in their settings (Arrivals: simulated, or live from the MTA), off by default. With it on, the saver itself fetches the feed every 30 seconds, on macOS and on Windows alike, and falls back to simulated trains whenever it gets no answer. Checked by running both savers' fetching against the real feed outside the system's screen saver; macOS runs savers in a sandbox, which does allow outgoing connections, but nobody has watched this one fetch under it.
 
 ### How faithful it is
 
 - **The grid is measured:** 16 LED rows per row of text, two rows, and 174.5 columns from the first lit LED to the last on a frontal photo with 3.44 photo pixels per LED, hence 176 × 32. Bullets are 14 LEDs across, capitals 11 tall.
 - **The letters** `W o d l a w n P r k c h e s t m B y N i A v S u F f` and the digits 1, 2, 3 and 5 follow the photos LED for LED; the rest of the alphabet is drawn to match. The route figures inside the bullets are my own, drawn as large as a bullet allows: no photo resolves them.
 - **The board's width** (272 columns) is a guess from where its content starts and ends, 263 columns apart. Its arrows, and which trains are tagged express, follow one photo of one board; `DWN` for downtown is my invention (only `UPT` was photographed).
-- **Timing is not measured.** Every source is a still photo or prose. Five seconds a turn on the second row comes from one reader's comment; whether the red row also flashes, and how long `0min` stays, are not known.
+- **Timing is from prose, not measured.** No open source has video of the sign. A designer's study of it says the second row goes through the following five trains and that a rider may wait up to 30 seconds, hence six seconds a turn; whether the red row also flashes, and how long `0min` stays, are not known.
 - **Abbreviations:** `Flatbush Av-Bklyn Col` and `Brooklyn Bridge` are as photographed; the other shortenings follow the same pattern.
 - **The L line's sign** uses this project's New York face; the real one's lettering is heavier. What it does as a train arrives is not known, so nothing changes.
 - **The route bullets are the MTA's symbols.** The MTA's [licensing page](https://www.mta.info/developers/licensing-info) says its logos, maps and symbols need a licence, with no exception for free or personal use. This project has none; the bullets are drawn here, LED by LED with figures of its own, only to reproduce what the sign shows.

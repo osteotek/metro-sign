@@ -8,9 +8,10 @@ import { Framebuffer } from '../src/core/framebuffer.js';
 import { optionValue, optionValues } from '../src/core/options.js';
 import { SIGNS, signById } from '../src/signs/index.js';
 import { bigFigure, figure, tag, text } from '../src/signs/nyc-irt/fonts/text.js';
-import { arrivalsAt, parseFeed } from '../src/signs/nyc-irt/feed.js';
+import { bytesFromBase64 } from '../src/core/base64.js';
+import { arrivalsAt, feedFor, feedsFor, parseFeed, readFeeds } from '../src/signs/nyc-irt/feed.js';
 import { nyc } from '../src/signs/nyc-irt/index.js';
-import { feedFor, startLive } from '../src/signs/nyc-irt/live.js';
+import { startLive } from '../src/signs/nyc-irt/live.js';
 import { BOARD, BULLET, COLOR, PLATFORM, ROW, describe, drawBullet, drawScreen, fitName, idleLines, minutes, palette } from '../src/signs/nyc-irt/screens.js';
 import { ArrivalSim, DWELL } from '../src/signs/nyc-irt/sim.js';
 import { SCHEDULE } from '../src/signs/nyc-irt/schedule.js';
@@ -174,13 +175,15 @@ test('an arriving train\'s row turns red, all but its bullet', () => {
 });
 
 test('the second row takes turns showing the trains after the next one', () => {
-  const trains = [train('6', 'Parkchester', 100), train('4', 'Woodlawn', 200), train('6', 'Pelham Bay Park', 300), train('5', 'Eastchester-Dyre Av', 400), train('6', 'Parkchester', 500)];
-  const turns = [0, 1, 2, 3].map((turn) => draw({ trains, turn }));
+  const trains = [train('6', 'Parkchester', 100), train('4', 'Woodlawn', 200), train('6', 'Pelham Bay Park', 300), train('5', 'Eastchester-Dyre Av', 400), train('6', 'Parkchester', 500), train('4', 'Woodlawn', 620), train('5', 'Nereid Av', 700)];
+  const turns = [0, 1, 2, 3, 4, 5].map((turn) => draw({ trains, turn }));
   const firstRow = (fb) => fb.data.slice(0, 176 * ROW);
   for (const fb of turns) assert.deepEqual(firstRow(fb), firstRow(turns[0]), 'the first row is always the next train');
-  assert.equal(new Set(turns.slice(0, 3).map((fb) => fb.toText())).size, 3, 'three different trains in turn');
-  assert.deepEqual(turns[3].data, turns[0].data, 'then round again; the fifth train waits');
-  assert.equal(describe({ layout: 'platform', trains }), '6 to Parkchester, 1 min. 4 to Woodlawn, 3 min. 6 to Pelham Bay Park, 5 min. 5 to Eastchester-Dyre Av, 6 min');
+  assert.equal(new Set(turns.slice(0, 5).map((fb) => fb.toText())).size, 5, 'five different trains in turn');
+  assert.deepEqual(turns[5].data, turns[0].data, 'then round again; the seventh train waits');
+  // With fewer trains the round is shorter.
+  assert.deepEqual(draw({ trains: trains.slice(0, 3), turn: 2 }).data, draw({ trains: trains.slice(0, 3), turn: 0 }).data);
+  assert.equal(describe({ layout: 'platform', trains }), '6 to Parkchester, 1 min. 4 to Woodlawn, 3 min. 6 to Pelham Bay Park, 5 min. 5 to Eastchester-Dyre Av, 6 min. 6 to Parkchester, 8 min. 4 to Woodlawn, 10 min');
   // With one train only, the second row is dark.
   assert.deepEqual(rowsLit(draw({ trains: trains.slice(0, 1) }), COLOR.green).filter((y) => y >= ROW), []);
 });
@@ -252,11 +255,11 @@ test('"train arriving" can stand in for the rows as a train comes in, taking tur
   const message = draw({ trains, message: true });
   assert.ok(count(message, COLOR.red) > 500 && count(message, COLOR.green) === 0, 'two lines, all red');
   assert.deepEqual(draw({ trains: [train('6', 'Pelham Bay Park', 90), trains[1]], message: true }).data, draw({ trains: [train('6', 'Pelham Bay Park', 90), trains[1]] }).data, 'not while the train is still a minute away');
-  // The setting shows it every other five seconds, so the times stay in sight.
+  // The setting shows it every other six seconds, so the times stay in sight.
   const sign = nyc.create({ fixed: 'none', arriving: '1' });
-  const frames = [0, 5000].map((ms) => {
+  const frames = [0, 6000].map((ms) => {
     const fb = new Framebuffer(176, 32);
-    sign.frame(fb, Date.parse('2026-12-03T19:11:40Z') + ms);
+    sign.frame(fb, Date.parse('2026-12-03T19:11:36Z') + ms);
     return count(fb, COLOR.green);
   });
   assert.deepEqual([frames[0] === 0, frames[1] > 0], [true, true]);
@@ -355,7 +358,7 @@ test('the New York sign module: station, direction, layout, and a frozen sign fo
   assert.equal(nyc.create({ fixed: '02:48' }).frozen, true);
   // A frozen sign's second row still takes its turns.
   const frozen = nyc.create({ fixed: '02:48' });
-  const frames = [0, 5000, 10000].map((ms) => {
+  const frames = [0, 6000, 12000].map((ms) => {
     const fb = new Framebuffer(176, 32);
     frozen.frame(fb, t + ms);
     return fb.toText();
@@ -417,6 +420,9 @@ test('the MTA\'s feed is read without a library', () => {
   ]);
   assert.deepEqual(arrivalsAt(feed, ['637N', '637S'], NOW).map((a) => a.direction), ['N', 'S', 'N', 'N']);
   assert.throws(() => parseFeed(new Uint8Array([0x0b, 0x01])), /wire type/);
+  // A download that broke off is refused, wherever it was cut, rather than read as far as it goes.
+  const whole = encodeFeed(FEED);
+  for (const cut of [1, 2, 9, 40, 41, whole.length - 30, whole.length - 1]) assert.throws(() => parseFeed(whole.subarray(0, cut)), /cut short/, `cut at ${cut}`);
 });
 
 test('the sign shows the MTA\'s arrivals while they are under a minute old, then goes back to simulated ones', () => {
@@ -493,6 +499,58 @@ test('the page reads the MTA\'s feed itself and hands the sign its platforms\' t
 
 // ----- The savers -----
 
+test('base64 is read without the engine\'s help', () => {
+  const bytes = Uint8Array.from({ length: 700 }, (_, i) => (i * 37 + 11) % 256);
+  for (const length of [0, 1, 2, 3, 4, 5, 700]) {
+    const part = bytes.subarray(0, length);
+    assert.deepEqual([...bytesFromBase64(Buffer.from(part).toString('base64'))], [...part], `${length} bytes`);
+  }
+  assert.deepEqual([...bytesFromBase64('AQID\nBA==')], [1, 2, 3, 4], 'line breaks and padding are passed over');
+  assert.deepEqual([...bytesFromBase64('AQIDBA')], [1, 2, 3, 4], 'padding is optional');
+});
+
+test('a screen saver can show live arrivals: it is told what to fetch and hands back what it got', () => {
+  const stored = { sign: 'nyc', 'nyc.line': '6', 'nyc.station': 'Bleecker St' };
+  assert.equal(saver.configure(stored).live, null, 'simulated unless asked for');
+  assert.equal(saver.configure({ ...stored, 'nyc.live': '0' }).live, null);
+  assert.equal(saver.configure({ ...stored, 'nyc.live': '1' }, 1, '02:48').live, null, 'a frozen sign fetches nothing');
+  assert.equal(saver.configure({ 'nyc.live': '1', live: '1' }).live, null, 'the Moscow sign has no live data a saver can fetch');
+  const chosen = saver.configure({ ...stored, 'nyc.live': '1' });
+  assert.deepEqual(chosen.live, { urls: [feedFor('637N')], interval: 30 });
+  assert.deepEqual(saver.configure({ ...stored, 'nyc.live': '1', 'nyc.line': 'L', 'nyc.station': 'Lorimer St' }).live.urls, [feedFor('L10N')]);
+  assert.deepEqual(feedsFor(['637N', '637S', 'L10N']), [feedFor('637N'), feedFor('L10N')], 'each feed once');
+
+  // What the host fetched comes back as base64 text, one per address.
+  saver.configure({ ...stored, 'nyc.live': '1' });
+  const body = Buffer.from(encodeFeed(FEED)).toString('base64');
+  assert.equal(saver.feed([body], (NOW + 5) * 1000), '');
+  const lit = (frame) => frame.data.reduce((n, v) => n + (v ? 1 : 0), 0);
+  const live = saver.frame((NOW + 5) * 1000).data.slice();
+  const expected = nyc.create({ line: '6', station: 'Bleecker St' });
+  expected.setTrains(readFeeds([encodeFeed(FEED)], ['637N'], NOW + 5).trains, NOW);
+  const fb = new Framebuffer(176, 32);
+  expected.frame(fb, (NOW + 5) * 1000);
+  assert.deepEqual(live, fb.data, 'the saver shows the feed\'s trains');
+  assert.ok(lit({ data: live }) > 500);
+  // Rubbish is refused with a reason, and the sign carries on.
+  assert.match(saver.feed(['AAAA'], (NOW + 5) * 1000), /cut short|could not be read|wire type/);
+  assert.match(saver.feed([], (NOW + 5) * 1000), /could not be read/);
+  assert.ok(lit(saver.frame((NOW + 5) * 1000)) > 500);
+  saver.configure({});
+  assert.equal(saver.feed([body], NOW * 1000), 'this sign has no live data');
+
+  // The dialogs offer it where a sign has it, and what they save is read back.
+  const shown = saver.dialog({ ...stored, 'nyc.live': '1' }, 1);
+  assert.deepEqual(shown.options[0], { key: 'live', kind: 'choice', label: 'Arrivals', value: '1', on: '1', off: '0', choices: [{ value: '0', label: 'Simulated, from the timetable' }, { value: '1', label: 'Live, from the MTA' }] });
+  assert.equal(saver.dialog(stored, 1).options[0].value, '0');
+  assert.ok(!saver.dialog({}, 1).options.some((o) => o.key === 'live'), 'not for the Moscow sign');
+  const kept = saver.storing('nyc', [{ group: '6', station: 'Bleecker St' }], { live: '1', direction: 'N' });
+  assert.equal(kept.set['nyc.live'], '1');
+  assert.deepEqual(saver.configure(kept.set).live, chosen.live);
+  assert.ok(saver.storedNames().includes('nyc.live') && !saver.storedNames().includes('live'));
+  saver.configure();
+});
+
 test('the savers show the New York sign from their stored settings', () => {
   const t = Date.parse('2026-12-03T19:11:42Z');
   const chosen = saver.configure({ sign: 'nyc', 'nyc.line': '1', 'nyc.station': 'South Ferry', 'nyc.brightness': '50' }, 1, '02:48');
@@ -505,7 +563,7 @@ test('the savers show the New York sign from their stored settings', () => {
   assert.deepEqual([board.width, board.height, saver.frame(t).data.length], [272, 64, 272 * 64]);
   const shown = saver.dialog({ sign: 'nyc', 'nyc.line.2': '4', 'nyc.station.2': 'Woodlawn' }, 2);
   assert.deepEqual(shown.places, [nyc.defaultPlace, null, { group: '4', station: 'Woodlawn' }]);
-  assert.deepEqual(shown.options.map((o) => o.key), ['direction', 'layout', 'arriving', 'brightness']);
+  assert.deepEqual(shown.options.map((o) => o.key), ['live', 'direction', 'layout', 'arriving', 'brightness']);
   assert.equal(shown.groups[5].title, '6 · Lexington Avenue Local');
   assert.equal(saver.configure({ sign: 'nyc', 'nyc.line.2': '4', 'nyc.station.2': 'Woodlawn' }, 2).station, 'Woodlawn');
   saver.configure();

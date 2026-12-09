@@ -8,7 +8,8 @@
 // TIME is the moment shown, e.g. 2026-12-03T19:11:42Z. With SOAK=N in the environment it then
 // steps N thirtieths of a second and reports timings. SETTINGS holds stored settings as
 // "Name=value;Name=value" (the names the saver keeps in the registry, e.g. "Sign=nyc;Nyc.station=South Ferry")
-// and DISPLAY the display number to render for.
+// and DISPLAY the display number to render for. With LIVE=1, and settings that ask for live data, it
+// fetches that data once first, as the saver does, and says what the sign made of it.
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -35,6 +36,16 @@ var stored = (Environment.GetEnvironmentVariable("SETTINGS") ?? "")
     .ToDictionary(pair => pair[0].Trim(), pair => pair[1].Trim());
 var display = int.TryParse(Environment.GetEnvironmentVariable("DISPLAY"), out var number) ? number : 1;
 logic.Configure(stored, display, fixedCountdown);
+if (Environment.GetEnvironmentVariable("LIVE") == "1")
+{
+    if (logic.LiveUrls.Count == 0) Console.WriteLine("live: these settings ask for none");
+    else
+    {
+        var bodies = await LiveFetcher.FetchAsync(logic.LiveUrls);
+        var note = bodies is null ? "could not be fetched" : logic.Feed(bodies, now);
+        Console.WriteLine($"live: {string.Join(", ", logic.LiveUrls)} every {logic.LiveInterval} s: {(bodies is null ? note : $"{bodies.Sum(b => b.Length)} bytes, {(note.Length == 0 ? "taken by the sign" : note)}")}");
+    }
+}
 clock.Restart();
 var renderer = new SignRenderer(width, height, logic.Width, logic.Height, logic.Palette, logic.Housing);
 var housingMs = clock.ElapsedMilliseconds;

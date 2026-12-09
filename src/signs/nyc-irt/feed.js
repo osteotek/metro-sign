@@ -12,6 +12,7 @@ function walk(bytes, start, end, each) {
     let value = 0;
     let scale = 1;
     for (;;) {
+      if (at >= end) throw new Error('the feed is cut short'); // a download that broke off
       const byte = bytes[at++];
       value += (byte & 0x7f) * scale; // by multiplication: timestamps do not fit 32-bit shifts
       if (byte < 0x80) return value;
@@ -25,6 +26,7 @@ function walk(bytes, start, end, each) {
     if (wire === 0) each(field, wire, varint());
     else if (wire === 2) {
       const length = varint();
+      if (at + length > end) throw new Error('the feed is cut short');
       each(field, wire, [at, at + length]);
       at += length;
     } else if (wire === 1) at += 8;
@@ -103,4 +105,34 @@ export function arrivalsAt(feed, platforms, now, stale = 30) {
     }
   }
   return list.sort((a, b) => a.due - b.due);
+}
+
+const FEEDS = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2F';
+
+/** The feed a platform's trains are in: the L has one of its own, the numbered lines share one. */
+export const feedFor = (platform) => `${FEEDS}${platform.startsWith('L') ? 'gtfs-l' : 'gtfs'}`;
+
+/** The feeds to fetch for some platforms, each once. */
+export function feedsFor(platforms) {
+  const urls = [];
+  for (const platform of platforms) if (!urls.includes(feedFor(platform))) urls.push(feedFor(platform));
+  return urls;
+}
+
+/**
+ * The trains for some platforms out of the feeds fetched for them (each a Uint8Array):
+ * { trains, made } — the arrivals, soonest first, and when the oldest of the feeds was made
+ * (epoch seconds). Throws if a feed cannot be read.
+ */
+export function readFeeds(buffers, platforms, now) {
+  let made = Infinity;
+  let trains = [];
+  for (const bytes of buffers) {
+    const feed = parseFeed(bytes);
+    if (!feed.timestamp) throw new Error("the MTA's feed could not be read");
+    made = Math.min(made, feed.timestamp);
+    trains = trains.concat(arrivalsAt(feed, platforms, now));
+  }
+  if (!buffers.length) throw new Error("the MTA's feed could not be read");
+  return { trains: trains.sort((a, b) => a.due - b.due), made };
 }

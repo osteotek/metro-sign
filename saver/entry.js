@@ -9,16 +9,21 @@
 //   line, station              the station, for every display
 //   line.2, station.2          a station of its own for the second display, and so on
 //   headway, brightness, …     the sign's options, by key
+//   live                       '1' for live data, where the sign has it for screen savers
 //
 // The Moscow sign's names stand as they are (they are what earlier versions stored); another
 // sign's carry its id in front: nyc.line, nyc.station, nyc.direction, …
 
+import { bytesFromBase64 } from '../src/core/base64.js';
 import { Framebuffer } from '../src/core/framebuffer.js';
 import { optionsForDialog } from '../src/core/options.js';
 import { SIGNS, signById } from '../src/signs/index.js';
 
 const MAX_DISPLAYS = 8;
 const prefix = (sign) => (sign === SIGNS[0] ? '' : `${sign.id}.`);
+// Live data in a screen saver: only for a sign that says its host can fetch it, and only if asked for.
+const offersLive = (sign) => Boolean(sign.live && sign.live.savers);
+const wantsLive = (sign, stored) => offersLive(sign) && String(stored[`${prefix(sign)}live`]) === '1';
 
 let instance = null;
 let fb = null;
@@ -37,6 +42,7 @@ export function storedNames() {
   for (const sign of SIGNS) {
     const p = prefix(sign);
     names.push(`${p}line`, `${p}station`, ...sign.options.map((option) => p + option.key));
+    if (offersLive(sign)) names.push(`${p}live`);
     for (let display = 1; display <= MAX_DISPLAYS; display++) names.push(`${p}line.${display}`, `${p}station.${display}`);
   }
   return names;
@@ -65,7 +71,9 @@ function rawFor(sign, stored, display) {
  *   sign, line, station: what was chosen,
  *   width, height: the LED matrix,
  *   housing: the box around it, in LED pitches (see a sign's index.js),
- *   palette: the colour of every palette index in the frames ('' for index 0, off)
+ *   palette: the colour of every palette index in the frames ('' for index 0, off),
+ *   live: null, or { urls, interval } when live data is asked for: the host fetches every
+ *         address every `interval` seconds and hands what it got to feed()
  * }
  */
 export function configure(stored = {}, display = 1, fixed = '') {
@@ -82,7 +90,23 @@ export function configure(stored = {}, display = 1, fixed = '') {
     height: instance.panel.height,
     housing: instance.housing,
     palette: instance.palette.map((color) => color ?? ''),
+    live: wantsLive(sign, stored) && !fixed ? { urls: instance.liveFeeds, interval: instance.liveInterval } : null,
   };
+}
+
+/**
+ * Live data as the host fetched it: one base64 text per address of configure()'s live.urls, in
+ * that order, fetched at nowMs. Returns '' if the sign took it, or why not; a sign that cannot
+ * use what it is given goes on showing simulated trains.
+ */
+export function feed(bodies, nowMs) {
+  if (!instance || !instance.takeFeeds) return 'this sign has no live data';
+  try {
+    instance.takeFeeds(bodies.map(bytesFromBase64), nowMs);
+    return '';
+  } catch (error) {
+    return String(error.message ?? error);
+  }
 }
 
 /**
@@ -124,8 +148,15 @@ export function dialog(stored = {}, displays = 1, signId = stored.sign) {
     groupLabel: sign.groupLabel,
     groups: sign.places().map((group) => ({ id: group.id, title: `${group.id} · ${group.name}`, stations: group.stations.map((s) => s.name) })),
     places,
-    options: optionsForDialog(sign.options, shared.values),
+    options: [...liveOption(sign, stored), ...optionsForDialog(sign.options, shared.values)],
   };
+}
+
+/** The simulated-or-live choice as a dialog option, for a sign whose live data a screen saver can show. */
+function liveOption(sign, stored) {
+  if (!offersLive(sign)) return [];
+  const { label, simulated, live } = sign.live;
+  return [{ key: 'live', kind: 'choice', label, value: wantsLive(sign, stored) ? '1' : '0', on: '1', off: '0', choices: [{ value: '0', label: simulated }, { value: '1', label: live }] }];
 }
 
 /**
@@ -140,6 +171,7 @@ export function storing(signId, places, values) {
   for (const option of sign.options) {
     if (values[option.key] !== undefined) set[p + option.key] = String(values[option.key]);
   }
+  if (offersLive(sign) && values.live !== undefined) set[`${p}live`] = String(values.live) === '1' ? '1' : '0';
   const remove = [];
   for (let display = 1; display <= MAX_DISPLAYS; display++) {
     const own = places[display];

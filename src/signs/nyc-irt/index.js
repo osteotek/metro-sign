@@ -3,6 +3,7 @@
 
 import { localParts } from '../../core/clock.js';
 import { BRIGHTNESS_OPTION, brightnessFrom } from '../../core/color.js';
+import { feedsFor, readFeeds } from './feed.js';
 import { Framebuffer } from '../../core/framebuffer.js';
 import { optionValues } from '../../core/options.js';
 import { BOARD, BULLET, COLOR, PLATFORM, bulletColor, describe, drawBullet, drawScreen, palette } from './screens.js';
@@ -12,7 +13,7 @@ import { LINES, STOPS } from './stations.js';
 
 const DEFAULT_LINE = '6';
 const DEFAULT_STATION = 'Bleecker St';
-const TURN_SECONDS = 5; // how long each following train stays on the second row, and the arriving message on the sign
+const TURN_SECONDS = 6; // how long each following train stays on the second row, and the arriving message on the sign
 // The MTA's terms ask that its data be marked once it is more than a minute behind. The sign
 // has nowhere to say so, so it shows the MTA's trains only while they are fresher than that.
 const LIVE_FOR = 60; // seconds after the MTA made its feed
@@ -85,7 +86,7 @@ function fixedTrains(platforms, first) {
     .sort((a, b) => midday(a.service) - midday(b.service))
     .map((s) => ({ route: s.route, destination: s.destination, direction: s.direction }));
   if (!all.length) return [];
-  const gaps = [0, 180, 420, 660, 840];
+  const gaps = [0, 180, 420, 660, 840, 1080, 1320];
   return gaps.map((gap, i) => ({ ...all[i % all.length], seconds: first + gap }));
 }
 
@@ -192,6 +193,16 @@ function create(raw = {}) {
     setTrains(trains, at) {
       live = trains ? { trains, at } : null;
     },
+    /** The addresses to fetch for live arrivals: what a screen saver's host asks for, every `liveInterval` seconds. */
+    get liveFeeds() {
+      return feedsFor(platforms);
+    },
+    liveInterval: 30,
+    /** What was fetched from liveFeeds, in the same order, as Uint8Arrays; nowMs is when. Throws if it cannot be read. */
+    takeFeeds(buffers, nowMs) {
+      const { trains, made } = readFeeds(buffers, platforms, Math.floor(nowMs / 1000));
+      live = { trains, at: made };
+    },
     /** Whether the trains on show are the MTA's. */
     isLive(nowMs) {
       return !fixed && live !== null && Math.floor(nowMs / 1000) - live.at <= LIVE_FOR;
@@ -217,7 +228,8 @@ export const nyc = {
   name: 'New York City Subway: countdown clock',
   groupLabel: 'Line',
   // What the page's live setting is called here: simulated trains unless it is switched on.
-  live: { label: 'Arrivals', simulated: 'Simulated, from the timetable', live: 'Live, from the MTA' },
+  // savers: a screen saver can show it too, by fetching the sign's liveFeeds itself.
+  live: { label: 'Arrivals', simulated: 'Simulated, from the timetable', live: 'Live, from the MTA', savers: true },
   placeParams: ['line', 'station'],
   placeAnchor: 'station',
   defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },

@@ -30,6 +30,8 @@ final class MetroSignView: ScreenSaverView {
     @objc dynamic var debugDisplay: NSNumber?
     /// How many times the LED matrix has changed since the view was created.
     @objc dynamic private(set) var debugChangedFrames = 0
+    /// What became of the last fetch of live data: "" if the sign took it, else why not ("none" before any).
+    @objc dynamic private(set) var debugLiveNote = "none"
 
     /// The time the sign shows, in epoch milliseconds.
     private var nowMs: Double { debugNow?.doubleValue ?? Date().timeIntervalSince1970 * 1000 }
@@ -45,6 +47,20 @@ final class MetroSignView: ScreenSaverView {
     private var sliding = false
     private var lastSecond = -1
     private var stopped = false
+
+    // Live data, where the settings ask for it and the sign has it: the script says what to fetch
+    // and how often, this view fetches it and hands it back. The screen saver host is sandboxed
+    // but may make outgoing connections (com.apple.security.network.client).
+    private var liveURLs: [URL] = []
+    private var liveInterval: TimeInterval = 30
+    private var liveTimer: Timer?
+    private var liveRound = 0                        // goes up whenever fetching is stopped or started afresh
+    private lazy var liveSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        config.httpAdditionalHeaders = ["User-Agent": "MetroSign-screen-saver"]
+        return URLSession(configuration: config)
+    }()
 
     // MARK: Drawing caches (rebuilt when the view's size or scale changes)
 
@@ -149,11 +165,18 @@ final class MetroSignView: ScreenSaverView {
         super.startAnimation()
         stopped = false
         lastSecond = -1
+        startLive()
+    }
+
+    override func stopAnimation() {
+        super.stopAnimation()
+        stopLive()
     }
 
     /// Recent macOS keeps a dismissed saver's view alive; stop working once it is told to go.
     @objc private func screenSaverWillStop() {
         stopped = true
+        stopLive()
     }
 
     // MARK: JavaScript
@@ -215,6 +238,13 @@ final class MetroSignView: ScreenSaverView {
         for (index, hex) in (chosen.forProperty("palette").toArray() ?? []).enumerated() {
             if let hex = hex as? String, let rgb = Self.rgb(hex) { palette[UInt8(index)] = rgb }
         }
+        // Live data to fetch, if the settings ask for it.
+        liveURLs = []
+        if let live = chosen.forProperty("live"), live.isObject {
+            liveURLs = (live.forProperty("urls").toArray() ?? []).compactMap { ($0 as? String).flatMap(URL.init(string:)) }
+            liveInterval = max(10, live.forProperty("interval").toDouble())
+        }
+        if isAnimating || debugSettings != nil { startLive() } else { stopLive() }
         configuredDisplay = displayNumber
         layout = nil            // another sign has another size and another housing
         leds.removeAll()
@@ -225,6 +255,54 @@ final class MetroSignView: ScreenSaverView {
     }
 
     private var configuredDisplay = 0
+
+    // MARK: Live data
+
+    /// Fetches now and then every liveInterval seconds, until stopped.
+    private func startLive() {
+        stopLive()
+        guard !liveURLs.isEmpty, !stopped else { return }
+        fetchLive()
+        let timer = Timer(timeInterval: liveInterval, repeats: true) { [weak self] _ in self?.fetchLive() }
+        RunLoop.main.add(timer, forMode: .common)
+        liveTimer = timer
+    }
+
+    private func stopLive() {
+        liveTimer?.invalidate()
+        liveTimer = nil
+        liveRound += 1
+    }
+
+    /// Fetches every address and hands the lot to the script. Any failure leaves the sign as it
+    /// is: without live data it shows simulated trains.
+    private func fetchLive() {
+        let urls = liveURLs, round = liveRound
+        var bodies = [Data?](repeating: nil, count: urls.count)
+        let group = DispatchGroup()
+        let lock = NSLock()
+        for (index, url) in urls.enumerated() {
+            group.enter()
+            liveSession.dataTask(with: url) { data, response, _ in
+                if let data, (response as? HTTPURLResponse)?.statusCode == 200 {
+                    lock.lock()
+                    bodies[index] = data
+                    lock.unlock()
+                }
+                group.leave()
+            }.resume()
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self, round == self.liveRound, let api = self.api else { return }
+            let fetched = bodies.compactMap { $0?.base64EncodedString() }
+            guard fetched.count == urls.count else {
+                self.debugLiveNote = "could not be fetched"
+                return
+            }
+            self.debugLiveNote = api.invokeMethod("feed", withArguments: [fetched, self.nowMs])?.toString() ?? "no answer from the script"
+            self.lastSecond = -1        // draw it at the next tick
+        }
+    }
 
     /// Reads the LED matrix for this instant. Returns true if it differs from the last one read.
     private func readFrame() -> Bool {

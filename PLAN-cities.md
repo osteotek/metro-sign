@@ -77,7 +77,7 @@ So unlike Moscow, **live mode can technically be the real thing, with no server 
 
 - **The MTA's terms for its feeds** (updated 13 March 2024; read on 9 December 2026, after this plan was first written). They say in so many words that "MTA prohibits the development of an app that would make the data available to others directly from MTA's server(s)": the data has to be downloaded to a non-MTA server, which the app's users then ask. Following that would mean `server.mjs` (or a small hosted relay) in between, as for Moscow, and no live mode on GitHub Pages alone. They also ask that data more than a minute behind be marked as possibly not real time, and forbid suggesting that it is accurate or that the MTA is serving it. No key is needed for the subway feeds; no limit on requests is stated.
 - **The MTA's symbols.** The licensing page says: "to use our logos, maps, symbols or other intellectual property, you need to apply for a license"; a free app still needs one, though without a fee, and there is no exception for personal use. The route bullets are such symbols, and a public page or a published screen saver that draws them is a different matter from one on your own machines. Plenty of hobby projects do it; it is still your call, not mine.
-- **Network access from a macOS screen saver**, whose host process is sandboxed. To be tried.
+- **Network access from a macOS screen saver**, whose host process is sandboxed. Tried since: it is allowed.
 
 Offline, and as the fallback when the feed fails, trains are simulated as now. New York needs more from the simulator than Moscow did: several services on one platform, each with its own destination and interval, and no closing time (the subway runs all night, at about 20 minutes apart). The static schedule can be boiled down to a small table of that per platform, the way `tools/build-hours.mjs` does for Moscow.
 
@@ -155,7 +155,7 @@ What makes a city a good next one: a recognisable LED dot-matrix sign, sharp ope
 
 | Sign | Look | Arrivals | Verdict |
 |---|---|---|---|
-| **London Underground** platform indicator | Amber dot matrix, three rows: `1 Morden via Bank  2 mins`, clock in the corner | TfL API, no key — checked | The best next candidate: as recognisable as New York's, one colour, open data |
+| **London Underground** platform indicator | Amber dot matrix, three rows: `1 Morden via Bank  2 mins`, clock under them | TfL API, no key — checked | The best next candidate: as recognisable as New York's, one colour, open data. Planned in `PLAN-london.md` |
 | **Boston MBTA** countdown sign | Amber, two rows: `Alewife  3 min` | MBTA API, no key — checked | Easy; nearly New York's layout without bullets |
 | **Berlin U-Bahn** (DAISY) | Amber LED rows, line number and minutes | Community-run API, no key — checked; not the operator's own | Good look, data depends on a volunteer service |
 | **Washington Metro** | `LN CAR DEST MIN` table in red, amber and green | Needs a key (checked: refused without one) | Needs a proxy or the user's own key |
@@ -169,7 +169,7 @@ The interval clock deserves a mention on its own: it needs no fonts beyond digit
 - **Rotation and arrival behaviour** of the Siemens sign — needs video (section 1).
 - **The four-row board's width**, and the panel's two spare columns if it has them — milestone 1.
 - **A licence for the MTA's symbols** — not applied for (section 2).
-- **Network access from a macOS screen saver** — to be tried before promising live arrivals there.
+- **Network access from a macOS screen saver** — tried: allowed (section 8).
 - **Which stations to offer.** The sign only ever hung on the numbered lines (and the L). Recommended: offer those, and leave "any station" as a later option, clearly not authentic.
 - **Feed size.** 186 KB every 30 seconds is about 22 MB an hour; fine on Wi-Fi, worth a "live" switch that is off on mobile data.
 
@@ -185,7 +185,7 @@ Milestones 0 to 8 are implemented; `README.md` says how to run and check it. Wha
 Where the build departs from the plan:
 
 - **Live arrivals are read by the browser straight from the MTA**, as section 2 first proposed, so they work on GitHub Pages. An intermediate version went through `server.mjs`, because the MTA's terms ask for exactly that (section 2); the owner chose the direct route on 9 December 2026 knowing so. What the terms ask about freshness is kept: the sign shows the MTA's trains only while their feed is under a minute old, and the status line makes no promise about them. The open point about feed size stands as written: about 22 MB an hour. Live arrivals are a setting in the chooser, off by default: the sign simulates unless asked.
-- **The screen savers do not have live arrivals.** Whether a macOS screen saver may use the network was never tried.
+- **The screen savers have live arrivals too**, as a setting that is off by default. The question in section 2 was tried: the system's screen saver host is sandboxed but holds the entitlement for outgoing connections (`com.apple.security.network.client`), so the saver fetches the feed itself, and the Windows saver does the same. Both were run against the real feed outside the system's screen saver; under it, nobody has watched.
 - **Glyphs were sampled with care only for the letters named in `fonts/text.js`**; the grid sampler's output for the rest of the 59 St board was too noisy under the glass's reflections to use as it came, and was read by eye.
 - **The board's width** was not measured after all: 272 columns is its 263 columns of content plus a margin.
 - **Housing as data** covers sizes, the mount, the LED look and the reflections. The pictograms under the Moscow screen stay drawn in each renderer and are switched on by a flag, since no other sign has any.
@@ -193,4 +193,4 @@ Where the build departs from the plan:
 - **Fixed scenes** for testing are shared: `fixed=02:48`, `none` and `closed` mean the same thing on every sign.
 - **Added:** `DWN` as the board's downtown tag (only `UPT` was photographed), and the "…-bound / train arriving" message as an option rather than as the L line's behaviour, since it was photographed on the Queens Boulevard line.
 
-Still open from section 7: the sign's timing (needs video), and network access from a macOS screen saver. The New York sign was published on 9 December 2026 by the owner's decision, without a licence for the MTA's symbols (section 2).
+The sign's timing (section 7) is settled as far as written sources go: a designer's study of the signs says the second row rotates through the following five trains with a wait of up to 30 seconds, so the build shows five, six seconds each (it first followed a reader's 2011 comment: three trains, five seconds). Whether the arriving row also flashes stays unknown; no open source has video of the sign. The New York sign was published on 9 December 2026 by the owner's decision, without a licence for the MTA's symbols (section 2).
