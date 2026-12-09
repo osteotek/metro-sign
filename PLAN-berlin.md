@@ -54,8 +54,8 @@ On `U-Bahnhof_Friedrichsfelde…` at full resolution (13.4 photo pixels per LED,
 |---|---|
 | Columns | **192** (192.6 by distance between the first and last lit columns; twelve 16-LED modules) |
 | Rows | **28** |
-| Capital letter, figure | 6 wide, **10 tall**, strokes 2 thick (`U`, `5`, `A`); small letters 7 tall |
-| Train's row | starts two rows down; the line number from column 0, the destination from about column 12, the time against the right edge |
+| Capital letter, figure | **10 tall**, strokes 2 thick; the line number's `U` and `5` are 8 wide, a destination's capitals 6 or 7; small letters 7 tall |
+| Train's row | starts two rows down; the line number in columns 0 to 17, the destination from column 30, the time against the right edge |
 | Running text | a wider face about 8 tall with a 2-row tail, in rows 18 to 27 |
 
 On the large display (`Amrumer_Straße…`, `Alexanderplatz_(U5)…`): about 56 rows, the second train's place 28 rows below the first; a line number 8 wide and **16 tall** with strokes 3 thick; destinations in the 10-tall face; in the video, two lines of a thin 7-tall face in one place. Its width is about 192 as well (191.5 by distance). Milestone 1 counts both properly.
