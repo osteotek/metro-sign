@@ -5,6 +5,7 @@
 // simulated; when the proxy or the metro API is unavailable the car loads are simulated too.
 
 import { CIRCULAR } from './service.js';
+import { LINES } from './stations.js';
 
 /**
  * Where a sign pointing towards `towards` hangs: the neighbouring station on the same line.
@@ -77,4 +78,38 @@ export class LiveFeed {
     }
     if (!this.stopped) this.timer = setTimeout(() => this.poll(), this.interval);
   }
+}
+
+/**
+ * Starts the live car loads for a sign made by this folder's index.js; onChange is called when
+ * they change. Returns what the page works with: { stop(), status, text() }.
+ */
+export function startLive(instance, onChange) {
+  const target = platformFor(LINES, instance.station.line, instance.station.names.ru, instance.platform);
+  if (!target) {
+    return { stop() {}, status: 'simulation', text: () => 'Симуляция · Simulated (this station is not in the list for its line)' };
+  }
+  const feed = new LiveFeed({
+    target,
+    onCars: (cars) => {
+      instance.setCars(cars);
+      onChange();
+    },
+  });
+  feed.start();
+  const where = `${target.station} → ${target.towards}`;
+  return {
+    stop() {
+      feed.stop();
+      instance.setCars(null);
+    },
+    get status() {
+      return feed.status;
+    },
+    text() {
+      if (feed.status === 'live' && feed.note) return `Симуляция: в данных метро нет поезда · Simulating: ${feed.note} (${where})`;
+      if (feed.status === 'live') return `Загруженность вагонов из данных метро, время — симуляция · Car loads from the metro, times simulated (${where})`;
+      return `Нет данных метро, идёт симуляция · No metro data, simulating (${where}: ${feed.error ?? 'no recent answer'})`;
+    },
+  };
 }

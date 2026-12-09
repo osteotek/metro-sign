@@ -2,7 +2,7 @@
 // Proportional, 1 LED between glyphs, 2 rows of descender. Keys with '|' share one glyph
 // between a Cyrillic letter and its Latin look-alike.
 
-import { Font, parseGlyphs } from './font.js';
+import { Font, parseGlyphs } from '../../../core/font.js';
 
 const CAP = 7;
 const DESCENT = 2;

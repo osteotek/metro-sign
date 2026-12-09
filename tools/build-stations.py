@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate src/stations.js from the English Wikipedia list of Moscow Metro stations.
+"""Regenerate src/signs/moscow-bkl/stations.js from the English Wikipedia list of Moscow Metro stations.
 
   python3 tools/build-stations.py
 
@@ -103,7 +103,7 @@ def main():
         out.append('  },')
     out.append('];')
     out.append('')
-    target = Path(__file__).resolve().parent.parent / 'src' / 'stations.js'
+    target = Path(__file__).resolve().parent.parent / 'src' / 'signs' / 'moscow-bkl' / 'stations.js'
     target.write_text('\n'.join(out), encoding='utf-8')
     print(f'{target}: {len(LINES)} lines, {sum(len(v) for v in stations.values())} stations')
 

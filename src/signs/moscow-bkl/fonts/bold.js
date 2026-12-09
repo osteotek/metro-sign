@@ -2,7 +2,7 @@
 // Two-LED stems around a one-LED counter. Only the letters of those two labels were visible
 // in the reference photos; any other character falls back to the 5×7 font smeared one column.
 
-import { Font, parseGlyphs, smear } from './font.js';
+import { Font, parseGlyphs, smear } from '../../../core/font.js';
 import { small } from './small.js';
 
 const CAP = 7;

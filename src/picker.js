@@ -1,14 +1,12 @@
-// Station chooser: a dialog listing every line and station, opened from the sign's hidden button.
-
-import { LINES } from './stations.js';
-import { ledColor } from './line-colors.js';
+// Station chooser: a dialog listing a sign's lines and stations, opened from the sign's hidden button.
 
 /** Lowercase, ё folded into е, so "семеновская" finds "Семёновская". */
 export const searchKey = (text) => text.toLowerCase().replaceAll('ё', 'е');
 
+/** Whether a station ({ name, alt? }) matches what was typed, in either of its names. */
 export function matches(station, query) {
   const q = searchKey(query.trim());
-  return !q || searchKey(station[0]).includes(q) || searchKey(station[1]).includes(q);
+  return !q || searchKey(station.name).includes(q) || searchKey(station.alt ?? '').includes(q);
 }
 
 function el(tag, className, text) {
@@ -19,42 +17,45 @@ function el(tag, className, text) {
 }
 
 /**
- * dialog: the <dialog> element; onSelect({ name, nameEn, line, color }) is called with the choice.
- * Returns { open(current) } where current = { name, line } marks the station now on the sign.
+ * dialog: the <dialog> element; groups: the sign's places() — lines with their stations;
+ * onSelect({ group, station }) is called with the line's id and the station's name.
+ * Returns { open(current) } where current = { group, station } marks the station now on the sign.
  */
-export function createPicker(dialog, onSelect) {
+export function createPicker(dialog, groups, onSelect) {
   const search = dialog.querySelector('.picker__search');
   const list = dialog.querySelector('.picker__list');
   const empty = dialog.querySelector('.picker__empty');
   const sections = [];
 
-  LINES.forEach((line, li) => {
+  groups.forEach((group, gi) => {
     const section = el('section', 'picker__line');
     const heading = el('h2', 'picker__heading');
-    const badge = el('span', 'picker__badge', line.id);
-    badge.style.background = line.color;
-    heading.append(badge, el('span', '', line.name), el('small', '', line.nameEn));
+    const badge = el('span', 'picker__badge', group.id);
+    badge.style.background = group.color;
+    heading.append(badge, el('span', '', group.name));
+    if (group.alt) heading.append(el('small', '', group.alt));
     const grid = el('div', 'picker__stations');
-    const buttons = line.stations.map((station, si) => {
+    const buttons = group.stations.map((station, si) => {
       const button = el('button', 'picker__station');
       button.type = 'button';
-      button.dataset.line = li;
+      button.dataset.group = gi;
       button.dataset.station = si;
-      button.append(el('span', '', station[0]), el('small', '', station[1]));
+      button.append(el('span', '', station.name));
+      if (station.alt) button.append(el('small', '', station.alt));
       grid.append(button);
       return button;
     });
     section.append(heading, grid);
     list.append(section);
-    sections.push({ line, section, buttons });
+    sections.push({ group, section, buttons });
   });
 
   function filter() {
     let shown = 0;
-    for (const { line, section, buttons } of sections) {
+    for (const { group, section, buttons } of sections) {
       let any = false;
       buttons.forEach((button, si) => {
-        const hit = matches(line.stations[si], search.value);
+        const hit = matches(group.stations[si], search.value);
         button.hidden = !hit;
         any ||= hit;
         if (hit) shown++;
@@ -65,10 +66,9 @@ export function createPicker(dialog, onSelect) {
   }
 
   function choose(button) {
-    const line = LINES[button.dataset.line];
-    const [name, nameEn] = line.stations[button.dataset.station];
+    const group = groups[button.dataset.group];
     dialog.close();
-    onSelect({ name, nameEn, line: line.id, color: ledColor(line) });
+    onSelect({ group: group.id, station: group.stations[button.dataset.station].name });
   }
 
   search.addEventListener('input', filter);
@@ -92,9 +92,9 @@ export function createPicker(dialog, onSelect) {
       search.value = '';
       filter();
       let selected = null;
-      for (const { line, buttons } of sections) {
+      for (const { group, buttons } of sections) {
         buttons.forEach((button, si) => {
-          const on = line.id === current.line && line.stations[si][0] === current.name;
+          const on = group.id === current.group && group.stations[si].name === current.station;
           button.classList.toggle('is-current', on);
           if (on) selected = button;
         });

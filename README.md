@@ -1,12 +1,17 @@
-# Moscow Metro countdown sign
+# Metro signs
 
-**[Open the sign](https://osteotek.github.io/metro-sign/)**
+**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc)
 
 ![The sign showing a countdown to the next train towards Народное Ополчение](docs/screenshot.png)
 
-A web page that reproduces the platform countdown board of the Bolshaya Koltsevaya Line: a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
+Platform signs of metro systems, redrawn LED by LED as a web page and as screen savers for macOS and Windows. Two so far:
 
-Everything on the screen is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED on a canvas. Arrivals are simulated. An optional live mode shows real car loads from the metro's app API through a small local proxy; that API turned out to have no arrival times.
+- **Moscow Metro**: the countdown board of the Bolshaya Koltsevaya Line, a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
+- **New York City Subway**: the LED countdown clock of the numbered lines, a 176 × 32 matrix with the next trains, their route bullets and the minutes to each; also the four-row board at fare control and the L line's own sign. [More below](#the-new-york-sign).
+
+Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Optional live modes use real data through `server.mjs`: real arrival times in New York; in Moscow only how full the cars are, because the metro's feed turned out to have no arrival times.
+
+Each sign is one folder under `src/signs/`, and the page and both screen savers know nothing about any one of them, so another city is another folder ([how](#adding-a-sign)).
 
 ## Run
 
@@ -16,9 +21,11 @@ The page uses ES modules, so it has to be served over HTTP rather than opened as
 node server.mjs
 ```
 
-Then open <http://127.0.0.1:8137/>. Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works if you don't want live arrivals.
+Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works if you don't want live data.
 
-## Live car loads
+To change sign, open the chooser (the hidden button at the middle of the sign's lower edge) and pick it under Settings, or put `?sign=nyc` or `?sign=moscow` in the address. Each sign keeps its own station and settings, and the page remembers which one was open last.
+
+## Live car loads (Moscow)
 
 Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs`, and the server asks the metro app's API (`prodapp.mosmetro.ru`), how full the cars were on the train last reported on its way to the sign's platform. Those loads replace the simulated ones in the car-load row, which live mode switches on. The countdown stays simulated: the feed has no arrival times (see below). If the server or the metro API cannot be reached, or the feed has no train for the platform, the row carries on with simulated loads; the station chooser's status line says which is in use, and why.
 
@@ -53,6 +60,8 @@ Settings: `METRO_API` overrides the base URL and `METRO_UA` the User-Agent. If t
 
 ## Choosing a station
 
+This section and the three after it are about the Moscow sign; New York has [its own](#the-new-york-sign).
+
 Click the two pictograms under the screen: they are a hidden button that opens a list of every Moscow Metro station, grouped by line (lines 1–17 and the Central Circle; 309 stations). Type to search in Russian or English, then click a station or press Enter for the first match. The sign switches to that station as its destination, with the line's number and colour in the badge, and the choice is written into the address so a reload or bookmark keeps it. The button is also reachable with Tab.
 
 Names too long for the row are abbreviated (for example "Б-р Генерала Карбышева").
@@ -85,17 +94,56 @@ To use a phone as the sign, add the page to the home screen ("Add to Home Screen
 
 This was checked in Chrome's phone emulation, not on a physical phone.
 
+## The New York sign
+
+![The New York sign: a 6 to Parkchester in two minutes, and the trains after it taking turns on the second row](docs/screenshot-new-york.png)
+
+<http://127.0.0.1:8137/?sign=nyc>
+
+The Siemens LED countdown clock that hangs over the platforms of the numbered lines (all but the 7), as measured on photos of real signs (`reference/new-york/SOURCES.md`, and `PLAN-cities.md` for the measurements):
+
+- **Each row is a train:** its place in the queue, the route bullet, the destination, and the minutes until it arrives. The first row is the next train; the second takes turns, five seconds each, showing the three after it.
+- **Bullets** are red for the 1, 2 and 3 and green for the 4, 5 and 6, the two line colours a red-and-green LED can make, with a diamond for the `<6>` express.
+- **An arriving train's row turns red**, all but its bullet, and stays up while the train stands at the platform.
+- **With no trains** the sign shows the date in red over the time in green, in New York time.
+- **Settings:** uptown or downtown; the platform sign or the **four-row board** at fare control, which lists both directions with an arrow and `UPT` / `DWN` and `EXP` / `LCL` tags; an optional "…-bound / train arriving" message as a train comes in; brightness.
+- **The L line** had a simpler sign of its own, and a station on the L shows that: an amber `L`, `MANHATTAN` or `BROOKLYN` in green, and the time as `5 Min`.
+
+Open the chooser from the middle of the sign's lower edge. It lists the seven lines with their 247 stations; the sign hangs at the station you choose and shows every service that calls there.
+
+**Simulated trains** come as far apart as the MTA's timetable has each service at that hour and on that kind of day, at that platform: a 6 every few minutes at rush hour, every twenty at four in the morning. The subway never closes, so the sign never does.
+
+### Live arrivals
+
+Open <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 30 seconds the page asks `server.mjs` for the trains due at the sign's platforms, and the server reads them from the MTA's real-time feed (GTFS-realtime; no key is asked for). The sign then shows the real trains and counts them down itself between answers. If the answers stop, it goes back to simulated trains after two minutes, and the chooser's status line says which it is showing.
+
+Live arrivals need `server.mjs`: on the published page (GitHub Pages) the trains are simulated. The feed can be read from a browser directly, but an older version of the MTA's terms forbade handing its data to users straight from its servers, and I could not read the current terms (mta.info refuses automated requests). Going through the server also means the MTA sees one request every 15 seconds however many signs are open, and the page fetches about a kilobyte instead of the 190 KB feed.
+
+The screen savers always simulate.
+
+### How faithful it is
+
+- **The grid is measured:** 16 LED rows per row of text, two rows, and 174.5 columns from the first lit LED to the last on a frontal photo with 3.44 photo pixels per LED, hence 176 × 32. Bullets are 14 LEDs across, capitals 11 tall.
+- **The letters** `W o d l a w n P r k c h e s t m B y N i A v S u F f` and the digits 1, 2, 3 and 5 follow the photos LED for LED; the rest of the alphabet is drawn to match. The route figures inside the bullets are my own, drawn as large as a bullet allows: no photo resolves them.
+- **The board's width** (272 columns) is a guess from where its content starts and ends, 263 columns apart. Its arrows, and which trains are tagged express, follow one photo of one board; `DWN` for downtown is my invention (only `UPT` was photographed).
+- **Timing is not measured.** Every source is a still photo or prose. Five seconds a turn on the second row comes from one reader's comment; whether the red row also flashes, and how long `0min` stays, are not known.
+- **Abbreviations:** `Flatbush Av-Bklyn Col` and `Brooklyn Bridge` are as photographed; the other shortenings follow the same pattern.
+- **The L line's sign** uses this project's New York face; the real one's lettering is heavier. What it does as a train arrives is not known, so nothing changes.
+- **The route bullets are the MTA's trademarks.** They are drawn here to reproduce a sign, with no claim to them.
+
+The stations and intervals are generated from the MTA's static timetable (`node tools/build-nyc.mjs GTFS_FOLDER`, read on 9 December 2026).
+
 ## macOS screen saver
 
 A built copy is on the [releases page](https://github.com/osteotek/metro-sign/releases/latest) (`MetroSign-macOS.zip`).
 
-The same sign as a native screen saver. It has no web view (web views inside screen savers go blank on recent macOS): the fonts, layout and train simulation are this project's JavaScript, run in the system's JavaScript engine, and the dots, glow and housing are drawn with Core Graphics.
+The same signs as a native screen saver. It has no web view (web views inside screen savers go blank on recent macOS): the signs themselves — fonts, layout, trains, settings, the shape of the housing — are this project's JavaScript, run in the system's JavaScript engine, and the dots, glow and housing are drawn with Core Graphics.
 
 ```sh
 saver/build.sh --install
 ```
 
-That needs Node and Apple's command line tools (`xcode-select --install`), not Xcode. It builds `saver/build/MetroSign.saver` for Apple silicon and Intel and copies it to `~/Library/Screen Savers`. Then pick "Metro Sign" in System Settings → Wallpaper → Screen Saver; its Options button opens the settings: the line and station, for all displays or for one of them; the time between trains; the languages; the brightness; and whether to follow the metro's first and last trains and to show the arrival message and the car-load row. Arrivals are simulated, each display runs its own schedule, and the arrival screen is included. The bundle has its own picture in the Screen Saver list. `--install` also gives the installed copy its own icon in Finder; a copy from the releases page keeps the generic saver icon, because Finder only shows an icon attached to the bundle from outside, and that attachment does not pass a strict check of the code signature.
+That needs Node and Apple's command line tools (`xcode-select --install`), not Xcode. It builds `saver/build/MetroSign.saver` for Apple silicon and Intel and copies it to `~/Library/Screen Savers`. Then pick "Metro Sign" in System Settings → Wallpaper → Screen Saver; its Options button opens the settings: which sign, then its line and station, for all displays or for one of them; the time between trains; the languages; the brightness; and whether to follow the metro's first and last trains and to show the arrival message and the car-load row. Arrivals are simulated, each display runs its own schedule, and the arrival screen is included. The bundle has its own picture in the Screen Saver list. `--install` also gives the installed copy its own icon in Finder; a copy from the releases page keeps the generic saver icon, because Finder only shows an icon attached to the bundle from outside, and that attachment does not pass a strict check of the code signature.
 
 The bundle is signed ad hoc, which is fine on the Mac that built it. For another Mac, build it there, or copy the bundle and allow it once under System Settings → Privacy & Security.
 
@@ -105,7 +153,7 @@ The bundle is signed ad hoc, which is fine on the Mac that built it. For another
 
 A built copy is on the [releases page](https://github.com/osteotek/metro-sign/releases/latest) (`MetroSign-Windows.zip`).
 
-The same sign as a Windows screen saver, built the same way as the Mac one: no web view, the shared JavaScript run in an embedded engine ([Jint](https://github.com/sebastienros/jint)), and the dots, glow and housing drawn by a small software renderer.
+The same signs as a Windows screen saver, built the same way as the Mac one: no web view, the shared JavaScript run in an embedded engine ([Jint](https://github.com/sebastienros/jint)), and the dots, glow and housing drawn by a small software renderer.
 
 ```sh
 windows/build.sh
@@ -115,12 +163,13 @@ That needs Node and the .NET SDK (11 was used), and runs on macOS, Linux or Wind
 
 **Requirement on the PC: the .NET Desktop Runtime, version 11 or later, x64.** Windows does not include it. Install it once from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0) (under ".NET Desktop Runtime", the x64 installer), or directly: <https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe>. Without it the saver does not start; Windows shows a message offering to download the runtime instead.
 
-Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog opens the same settings as the Mac saver's: the station, for all displays or for one; the time between trains; the languages; the brightness; the metro's first and last trains; the arrival message; and the car-load row. Windows will warn that the file is from an unknown publisher, because it is not signed.
+Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Settings button in the Screen Saver dialog opens the same settings as the Mac saver's: which sign; its station, for all displays or for one; then, for the Moscow sign, the time between trains; the languages; the brightness; the metro's first and last trains; the arrival message; and the car-load row. Windows will warn that the file is from an unknown publisher, because it is not signed.
 
 **How it is checked.** It is built on a Mac, and every change is then run on a Windows machine by the release workflow (`windows/MetroSign.ShellTest`), which starts the packaged `MetroSign.scr` each way Windows does:
 
 - **Full screen (`/s`):** the window covers the screen above everything else, and a picture of the screen matches what the renderer draws, pixel for pixel, with nothing stored and with a chosen station. It leaves on a key press and on a mouse movement, and stays for a wobble of a few pixels.
-- **Settings (no arguments, and `/c`):** choices made in the dialog are stored on OK, shown the next time it opens, and left alone on Cancel.
+- **Settings (no arguments, and `/c`):** choices made in the dialog are stored on OK, shown the next time it opens, and left alone on Cancel. Choosing the New York sign lays the dialog out again with its lines, stations and settings, and they are stored beside the Moscow ones.
+- **Another sign:** with the New York sign stored, the full-screen picture matches the renderer's for that sign, in its own housing.
 - **Preview (`/p`):** the sign is drawn inside another program's window, ignores keys and clicks, and ends when that window closes. (The first run of this check found that the preview never appeared in its box; that is fixed.)
 
 To run the same checks on a PC: `dotnet run --project windows/MetroSign.ShellTest -c Release -- windows\build\MetroSign.scr`. It clears the saver's stored settings for the run and puts them back.
@@ -131,7 +180,7 @@ Not covered: installing it and starting it from Windows' own Screen Saver dialog
 
 Every push to `main` that changes code is checked, and publishes new screen savers as a [release](https://github.com/osteotek/metro-sign/releases) when they have changed (`.github/workflows/release.yml`).
 
-- **Checks, always:** the tests, a build of both savers, and a comparison of the same frames as drawn by the page, the Mac saver and the Windows saver. The three draw the sign with separate code; the comparison fails if they drift apart. (It found the Mac saver's dots sitting one pixel low the first time it ran.) Then the packaged Windows saver is run on Windows, as described above; its pictures of the screen are kept with the run.
+- **Checks, always:** the tests, a build of both savers, and a comparison of the same frames of every sign as drawn by the page, the Mac saver and the Windows saver. The three draw the signs with separate code; the comparison fails if they drift apart. (It found the Mac saver's dots sitting one pixel low the first time it ran.) Then the packaged Windows saver is run on Windows, as described above; its pictures of the screen are kept with the run.
 - **Release, only when it matters:** once every check has passed, a release follows if something the savers are built from changed since the last one: their sources, the shared modules they bundle, or the build scripts. Changes to the page alone, tests or documentation publish nothing, and pushes that touch only documentation do not run the workflow at all.
 - **Version:** the highest `vMAJOR.MINOR` tag with `MINOR` + 1, stamped into both savers. To start a new major version, push a `vN.0` tag yourself and numbering continues from it.
 - **Changelog:** the release notes list the commits that changed the savers since the previous release, so commit subjects are what readers see.
@@ -142,7 +191,32 @@ Every push to `main` that changes code is checked, and publishes new screen save
 
 ## Options
 
-`headway`, `hours`, `brightness`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings. All of these work as URL parameters, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`.
+All of these work as URL parameters; those marked with a sign belong to it alone.
+
+**The page, whatever the sign:**
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `sign` | the one opened last, else `moscow` | `moscow` or `nyc` |
+| `brightness` | `100` | Brightness of the lit LEDs, in percent (10 to 100) |
+| `seams` | off | `1` draws faint joints between the LED modules |
+| `awake` | on | `0` lets the screen dim and lock as usual |
+| `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
+| `live` | off | `1` takes live data through `server.mjs` |
+| `fixed` | — | Freeze the sign: `01:34` (the next train that far away), `none` (a train at the platform), or `closed` (no trains) |
+| `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
+
+**New York** (`?sign=nyc`), for example `/?sign=nyc&line=4&station=Nevins St&direction=S`. `direction`, `layout`, `arriving` and `brightness` can also be set in the chooser's Settings.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `line` | `6` | The line the station is listed under: `1` to `6`, or `L` |
+| `station` | `Bleecker St` | The station the sign hangs at, by name or by the MTA's stop id (`637`) |
+| `direction` | `N` | `N` for uptown trains, `S` for downtown |
+| `layout` | `platform` | `board` for the four-row board at fare control, which lists both directions |
+| `arriving` | off | `1` shows "…-bound / train arriving" in turn with the rows as a train comes in |
+
+**Moscow**, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`. `headway`, `hours`, `brightness`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings.
 
 | Parameter | Default | Meaning |
 |---|---|---|
@@ -152,7 +226,6 @@ Every push to `main` that changes code is checked, and publishes new screen save
 | `color` | `2FB5D2` | Badge colour, hex without `#` |
 | `headway` | `auto` | Seconds between trains (each one varies by up to 10%), or `auto` for the usual interval at each time of day |
 | `hours` | on | `0` runs trains round the clock instead of between the metro's first and last trains |
-| `brightness` | `100` | Brightness of the lit LEDs, in percent (10 to 100) |
 | `dwell` | `8` | Seconds a train stays at the platform |
 | `arrival` | `message` | What to show while it does: `message`, or `blank` as on the real sign |
 | `cars` | off | `1` shows the car-load row |
@@ -160,59 +233,78 @@ Every push to `main` that changes code is checked, and publishes new screen save
 | `period` | `6` | Seconds each language stays on screen |
 | `tz` | `Europe/Moscow` | Time zone of the clock |
 | `tint` | `white` | `camera` gives the lilac cast phone cameras record |
-| `seams` | off | `1` draws faint joints between the 64 × 32 LED modules |
-| `awake` | on | `0` lets the screen dim and lock as usual |
-| `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
 | `live` | off | `1` takes car loads from the metro API through `server.mjs`, and shows the car-load row |
 | `platform` | — | With `live`: the station the sign hangs at (Russian name), if not the default neighbour |
-| `fixed` | — | Freeze the sign: `01:34`, `none` for the arrival screen, or `closed` for the hours with no trains |
-| `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
 
 ## Layout
 
 ```
-index.html, styles.css   page and housing
-server.mjs               serves the page and proxies the metro's car-load feed
-feed-numbers.json        the feed's own station numbers, as far as they are worked out
+index.html, styles.css   the page; the housing's sizes come from the sign
+server.mjs               serves the page, proxies Moscow's car-load feed, relays New York's arrivals
+feed-numbers.json        the Moscow feed's own station numbers, as far as they are worked out
 manifest.webmanifest     home-screen app settings; icons/ are drawn by tools/make-icons.mjs
 sw.js                    service worker: keeps a copy of the page for use without a connection
-src/framebuffer.js       the LED matrix as palette indices
-src/led-renderer.js      framebuffer → canvas dots and bloom
-src/layout.js            how many pixels each LED gets on a given screen
-src/screens.js           where everything goes on the matrix
-src/sim.js               train schedule, language alternation, clock
-src/service.js           first and last trains for a platform, intervals by time of day
-src/hours.js             the metro's first and last trains (generated by tools/build-hours.mjs)
-src/view.js              what is on screen at a given instant (shared with the screen saver)
-src/live.js              live car loads: polls the proxy
+src/main.js              the page: one sign, its housing, its chooser and its settings
 src/picker.js            station chooser behind the hidden button
-src/line-colors.js       the colour each line's badge is drawn in
-src/favicon.js           the tab icon: the line badge as the sign draws it
-src/stations.js          lines and stations (generated by tools/build-stations.py)
-src/fonts/               small (5×7), bold, name (station names, units, badge), digits
+src/favicon.js           the tab icon: the sign's own badge, LED by LED
+src/core/                what every sign uses:
+  framebuffer.js           the LED matrix as palette indices
+  font.js                  bitmap fonts as text art
+  led-renderer.js          framebuffer → canvas dots and bloom
+  layout.js                how many pixels each LED gets on a given screen
+  clock.js                 local time in each city, by arithmetic
+  color.js, options.js     brightness; settings described as data
+src/signs/index.js       the list of signs, and the shape every one has
+src/signs/moscow-bkl/    the Moscow sign:
+  index.js                 the module: housing, settings, stations, and a sign made from them
+  screens.js, view.js      where everything goes on the matrix; what is on screen at an instant
+  sim.js, service.js       the train simulation; first and last trains, intervals by time of day
+  hours.js, stations.js    generated by tools/build-hours.mjs and tools/build-stations.py
+  line-colors.js, badge.js the colour and shape of a line's badge
+  live.js                  live car loads (the page only)
+  fonts/                   small (5×7), bold, name (station names, units, badge), digits
+src/signs/nyc-irt/       the New York sign:
+  index.js                 the module
+  screens.js               the platform sign, the board, the L line's sign, the date and time
+  sim.js                   trains from the timetable figures
+  schedule.js, stations.js generated by tools/build-nyc.mjs from the MTA's timetable
+  feed.js, live.js         reads the MTA's real-time feed; live arrivals (the page only)
+  fonts/text.js            the sign's face, the tags' small capitals, the bullets' figures
 saver/                   macOS screen saver: Swift view, the savers' JS entry point, build script
 windows/                 Windows screen saver: core (logic + renderer), the .scr program, a test renderer, a test that runs the .scr on Windows
 tests/                   node --test tests/
-tools/                   photo sampling, renderer comparison, bundling, icons, release scripts, a check of the feed's station numbers
-reference/               where the reference photos came from (the photos themselves stay local)
-PLAN.md                  measurements and the plan this was built from
+tools/                   photo sampling, renderer comparison, bundling, icons, data and release scripts
+reference/<city>/        where each city's reference photos came from (the photos themselves stay local)
+PLAN.md, PLAN-cities.md  measurements and the plans this was built from
 ```
 
+## Adding a sign
+
+A sign is a folder under `src/signs/` whose `index.js` exports one object, listed in `src/signs/index.js`. That file's header describes the shape; in short the module provides:
+
+- **`options`**, its settings as data. The page's Settings panel and both screen savers' dialogs are built from this list.
+- **`places()`**, the lines and stations its chooser offers, and `pick()`, what choosing one sets.
+- **`create(raw)`**, a sign for some settings, with its `panel` size, its `palette`, a `frame(fb, nowMs)` that draws the LED matrix, and its **`housing`**: the box around the matrix as data in LED pitches (front, corner radius, mount, reflections, how big and round the LEDs are). The page, the Mac saver and the Windows saver each draw the housing from that description.
+
+Nothing outside the folder needs to change except the list, the page's table of live-data loaders if the sign has one, and `tools/compare-renderers.mjs`, which should render the new sign from all three.
+
 ## Checking against the photos
+
+The Moscow sign's layout can be scored against its reference photo:
 
 ```sh
 node --test tests/
 
 # Sample the frontal reference photo on its LED grid, then score the page's framebuffer against it.
-python3 tools/sample-grid.py reference/web/commons/full/Kashirskaya_eastern_hall_04.03.2023_.jpg \
+python3 tools/sample-grid.py reference/moscow/web/commons/full/Kashirskaya_eastern_hall_04.03.2023_.jpg \
   --crop 950:380:3180:235 --pitch 3.65 --fit --thr 0.6 --out /tmp/sampled.txt
 node tools/dump-screen.mjs > /tmp/rendered.txt
 python3 tools/compare-grid.py /tmp/rendered.txt /tmp/sampled.txt
 ```
 
-`sample-grid.py` needs `ffmpeg` on the path. The reference photos are not in this repository; `reference/web/SOURCES.md` links the Wikimedia Commons originals, including the Каширская photo used above.
+`sample-grid.py` needs `ffmpeg` on the path. The reference photos are not in this repository; `reference/moscow/SOURCES.md` links the Wikimedia Commons originals, including the Каширская photo used above.
 
-## How faithful it is
+## How faithful the Moscow sign is
 
 - **Layout and big digits** follow LED-level measurements of a frontal photo. The digits score 0.89–0.95 overlap with the photo sample; the photo's own blur accounts for most of the rest.
 - **Small text** cannot be recovered LED for LED from the photos available (the best one has 3.65 photo pixels per LED and a slight keystone), so those glyphs are drawn to match the size, weight and letter spacing measured there. Expect individual letters to differ from the real firmware font.

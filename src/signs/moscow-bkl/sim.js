@@ -5,6 +5,7 @@
 // train appears. The two languages alternate as a hard cut on a second boundary.
 // (This page fills that pause with an arrival screen of its own; see screens.js.)
 
+import { knownZone, localParts } from '../../core/clock.js';
 import { headwayAt, moscowTime, serviceDay } from './service.js';
 
 // Before the first train of the day the sign says when it is due; this long before it, in
@@ -128,6 +129,12 @@ export function languageAt(nowMs, languages, period = 6) {
 
 /** The sign's clock: { date: 'dd.MM.yyyy', time: 'HH:mm' } in the given time zone. */
 export function clockAt(nowMs, timeZone = 'Europe/Moscow') {
+  const pad = (n) => String(n).padStart(2, '0');
+  if (knownZone(timeZone)) {
+    // By arithmetic: it needs no time zone data, which the screen savers' engines lack.
+    const t = localParts(nowMs / 1000, timeZone);
+    return { date: `${pad(t.day)}.${pad(t.month)}.${t.year}`, time: `${pad(t.hour)}:${pad(t.minute)}` };
+  }
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     day: '2-digit',

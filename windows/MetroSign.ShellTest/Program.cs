@@ -22,7 +22,9 @@ const string Moment = "2026-12-03T19:11:42Z"; // the sign's clock during the run
 const string CarsBox = "Show how full the cars are";
 const string ArrivalBox = "Show “Train arrived”";
 const string HoursBox = "Follow the metro";
-const string Chosen = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Station=Сокольники";
+const string Chosen = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Sign=moscow; Station=Сокольники";
+// Another sign keeps its settings under its own names, beside the first one's.
+const string ChosenNewYork = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=S; Nyc.layout=platform; Nyc.line=1; Nyc.station=South Ferry; Sign=nyc; Station=Сокольники";
 
 if (args.Length < 1)
 {
@@ -60,11 +62,12 @@ try
         using var process = Start("");
         var dialog = Dialog(process);
         var combos = Combos(dialog);
-        Select(combos[1], Items(combos[1]).FindIndex(line => line.StartsWith("1 ·")), "line 1");
-        Select(combos[2], Items(combos[2]).IndexOf("Сокольники"), "Сокольники");
-        Select(combos[3], Items(combos[3]).IndexOf("5 minutes"), "5 minutes");
-        Select(combos[4], Items(combos[4]).IndexOf("English"), "English");
-        Select(combos[5], Items(combos[5]).IndexOf("50%"), "50%");
+        Expect(Selected(combos[0]).StartsWith("Moscow"), $"the sign list shows \"{Selected(combos[0])}\"");
+        Select(combos[2], Items(combos[2]).FindIndex(line => line.StartsWith("1 ·")), "line 1");
+        Select(combos[3], Items(combos[3]).IndexOf("Сокольники"), "Сокольники");
+        Select(combos[4], Items(combos[4]).IndexOf("5 minutes"), "5 minutes");
+        Select(combos[5], Items(combos[5]).IndexOf("English"), "English");
+        Select(combos[6], Items(combos[6]).IndexOf("50%"), "50%");
         Click(dialog, CarsBox);
         Click(dialog, ArrivalBox);
         Click(dialog, HoursBox);
@@ -79,7 +82,7 @@ try
     {
         using var process = Start("/c");
         var dialog = Dialog(process);
-        var shown = string.Join("; ", Combos(dialog).Skip(1).Select(Selected));
+        var shown = string.Join("; ", Combos(dialog).Skip(2).Select(Selected));
         Expect(shown.StartsWith("1 ·") && shown.EndsWith("; Сокольники; 5 minutes; English; 50%"), $"the dialog shows \"{shown}\"");
         Click(dialog, CarsBox);
         Click(dialog, "Cancel");
@@ -89,8 +92,8 @@ try
 
     Check("full screen with those settings: that station, dimmed, with the car row; leaves on a mouse movement", () =>
     {
-        using var usual = Reference(new SaverOptions(), "01:34", screen.Size);
-        using var chosen = Reference(SaverOptions.Read(Stored(), 1), "01:34", screen.Size);
+        using var usual = Reference([], "01:34", screen.Size);
+        using var chosen = Reference(Stored(), "01:34", screen.Size);
         Expect(Difference(usual, chosen) > 1, "the stored settings make no difference to the picture");
         FullScreen("full-screen-stored", "01:34", (window, process) =>
         {
@@ -116,7 +119,7 @@ try
             Native.ClientToScreen(host.Handle, ref corner);
             var box = new Rectangle(corner.X, corner.Y, client.Right, client.Bottom);
             Expect(RectOf(child) == box, $"the preview is at {RectOf(child)}, the box at {box}");
-            using var reference = Reference(SaverOptions.Read(Stored(), 1), "02:48", box.Size);
+            using var reference = Reference(Stored(), "02:48", box.Size);
             // Scaled down by Windows on the way to the screen, so not pixel for pixel.
             ExpectPicture("preview", box, reference, 4, process);
             Native.PostMessage(child, Native.WmKeyDown, 0x20, 0);
@@ -130,6 +133,35 @@ try
         {
             Stop(process);
         }
+    });
+
+    Check("settings: choosing another sign shows its own stations and settings, and saves them beside the first one's", () =>
+    {
+        using var process = Start("");
+        var dialog = Dialog(process);
+        var combos = Combos(dialog);
+        Select(combos[0], Items(combos[0]).FindIndex(sign => sign.StartsWith("New York")), "the New York sign");
+        // The dialog lays itself out again: other lines and stations, other settings and check boxes.
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 7)[3]).Contains("South Ferry")) Thread.Sleep(100);
+        combos = Combos(dialog, 7);
+        Expect(Selected(combos[0]).StartsWith("New York"), $"the sign list shows \"{Selected(combos[0])}\"");
+        Expect(Children(dialog).All(c => !Text(c).StartsWith(CarsBox, StringComparison.Ordinal)), "the Moscow sign's check boxes are still there");
+        Select(combos[2], Items(combos[2]).FindIndex(line => line.StartsWith("1 ·")), "line 1");
+        Select(combos[3], Items(combos[3]).IndexOf("South Ferry"), "South Ferry");
+        Select(combos[4], Items(combos[4]).FindIndex(way => way.StartsWith("Downtown")), "Downtown");
+        using (var picture = Capture(RectOf(dialog))) picture.Save(Path.Combine(outDir, "settings-new-york.png"), ImageFormat.Png);
+        Click(dialog, "OK");
+        ExpectExit(process);
+        ExpectStored(ChosenNewYork);
+    });
+
+    Check("full screen with the New York sign: another size of sign, in its own housing", () =>
+    {
+        using var moscow = Reference(new Dictionary<string, string>(Stored()) { ["Sign"] = "moscow" }, "02:48", screen.Size);
+        using var newYork = Reference(Stored(), "02:48", screen.Size);
+        Expect(Difference(moscow, newYork) > 1, "the two signs look the same");
+        FullScreen("full-screen-new-york", "02:48", (window, _) => Native.PostMessage(window, Native.WmKeyDown, 0x20, 0));
     });
 
     Check("nothing went wrong on the way: no MetroSign.log", () =>
@@ -187,7 +219,7 @@ void FullScreen(string name, string countdown, Action<IntPtr, Process> leave)
     {
         var window = WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => RectOf(w) == screen), "a window covering the screen", process);
         Expect((Native.GetWindowLongPtr(window, Native.GwlExStyle).ToInt64() & Native.WsExTopmost) != 0, "the window is not above all others");
-        using var reference = Reference(SaverOptions.Read(Stored(), 1), countdown, screen.Size);
+        using var reference = Reference(Stored(), countdown, screen.Size);
         ExpectPicture(name, screen, reference, 1, process);
         leave(window, process);
         ExpectExit(process);
@@ -230,11 +262,14 @@ IntPtr Dialog(Process process)
     return dialog;
 }
 
-/// <summary>The dialog's lists, top to bottom: display, line, station, time between trains, languages, brightness.</summary>
-List<IntPtr> Combos(IntPtr dialog)
+/// <summary>
+/// The dialog's lists, top to bottom: sign, display, line, station, then the sign's own (for the
+/// Moscow sign: time between trains, languages, brightness; for New York: direction, layout, brightness).
+/// </summary>
+List<IntPtr> Combos(IntPtr dialog, int expected = 7)
 {
-    var combos = Children(dialog).Where(c => ClassOf(c).Contains("COMBOBOX", StringComparison.OrdinalIgnoreCase)).OrderBy(c => RectOf(c).Top).ToList();
-    Expect(combos.Count == 6, $"the dialog has {combos.Count} lists, not 6");
+    var combos = Children(dialog).Where(c => ClassOf(c).Contains("COMBOBOX", StringComparison.OrdinalIgnoreCase) && Native.IsWindowVisible(c)).OrderBy(c => RectOf(c).Top).ToList();
+    Expect(combos.Count == expected, $"the dialog has {combos.Count} lists, not {expected}");
     return combos;
 }
 
@@ -286,12 +321,12 @@ static IntPtr WaitForWindow(Func<IntPtr> find, string what, Process process)
 // ----- Pictures -----
 
 /// <summary>What the renderer draws for these settings in a window of this size.</summary>
-static Bitmap Reference(SaverOptions options, string countdown, Size size)
+static Bitmap Reference(Dictionary<string, string> stored, string countdown, Size size)
 {
     var logic = new SignLogic();
-    logic.Configure(options, countdown);
-    var factor = SignRenderer.Oversample(size.Width, size.Height);
-    var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette);
+    logic.Configure(stored, 1, countdown);
+    var factor = SignRenderer.Oversample(size.Width, size.Height, logic.Housing);
+    var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette, logic.Housing);
     var leds = new byte[logic.Width * logic.Height];
     logic.Frame(DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture), leds);
     renderer.Update(leds);

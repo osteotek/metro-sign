@@ -3,8 +3,8 @@ namespace MetroSign;
 /// <summary>
 /// Draws the sign into a plain array of pixels: the LED dots, their glow, and the housing.
 /// It is a small software renderer rather than a drawing library so that it behaves the same
-/// on every platform and can be checked without Windows. Sizes follow the web page's
-/// styles.css, in LED pitches ("u").
+/// on every platform and can be checked without Windows. The housing is the sign's own
+/// (see Housing), in LED pitches ("u"); the drawing follows the web page's styles.css.
 /// </summary>
 public sealed class SignRenderer
 {
@@ -13,11 +13,7 @@ public sealed class SignRenderer
     public int Width { get; }
     public int Height { get; }
 
-    // Housing geometry in LED pitches.
-    private const float HousingW = 284, HousingH = 134, GlassW = 284, GlassH = 124, GlassRadius = 21;
-    private const int PanelX = 14, PanelY = 13;
-    private const int PanelBackground = 0x040405;
-
+    private readonly Housing _housing;
     private readonly int _cols, _rows;
     private readonly int _pitch;                 // pixels per LED
     private readonly int _originX, _originY;     // top-left of the housing
@@ -36,26 +32,27 @@ public sealed class SignRenderer
     /// How many times larger than a window the sign must be drawn to have at least one pixel per
     /// LED: 1 for a screen, more for the little preview box, whose picture is then scaled down.
     /// </summary>
-    public static int Oversample(int width, int height)
+    public static int Oversample(int width, int height, Housing housing)
     {
         var factor = 1;
-        while (factor < 8 && Math.Min(width * factor * 0.94f / HousingW, height * factor * 0.9f / HousingH) < 1) factor++;
+        while (factor < 8 && Math.Min(width * factor * 0.94f / housing.Width, height * factor * 0.9f / housing.Height) < 1) factor++;
         return factor;
     }
 
     /// <param name="palette">Colour of every palette index as "#RRGGBB"; index 0 is an unlit LED.</param>
-    public SignRenderer(int width, int height, int cols, int rows, IReadOnlyList<string> palette)
+    public SignRenderer(int width, int height, int cols, int rows, IReadOnlyList<string> palette, Housing housing)
     {
+        _housing = housing;
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
         _cols = cols;
         _rows = rows;
-        var fit = Math.Min(Width * 0.94f / HousingW, Height * 0.9f / HousingH);
+        var fit = Math.Min(Width * 0.94f / housing.Width, Height * 0.9f / housing.Height);
         _pitch = Math.Max(1, (int)MathF.Floor(fit));   // whole pixels per LED keeps the dots crisp
-        _originX = (int)MathF.Round((Width - HousingW * _pitch) / 2);
-        _originY = (int)MathF.Round((Height - HousingH * _pitch) / 2);
-        _panelLeft = _originX + PanelX * _pitch;
-        _panelTop = _originY + PanelY * _pitch;
+        _originX = (int)MathF.Round((Width - housing.Width * _pitch) / 2);
+        _originY = (int)MathF.Round((Height - housing.Height * _pitch) / 2);
+        _panelLeft = _originX + (int)housing.PanelX * _pitch;
+        _panelTop = _originY + (int)housing.PanelY * _pitch;
 
         Pixels = new int[Width * Height];
         _backdrop = new int[Width * Height];
@@ -126,23 +123,23 @@ public sealed class SignRenderer
     {
         var p = _pitch;
         var cell = new int[p * p];
-        Array.Fill(cell, PanelBackground);
+        Array.Fill(cell, _housing.Back);
         if (p < 3)
         {
             if (rgb is { } solid) Array.Fill(cell, solid);
             return cell;
         }
-        var gap = Math.Max(1, (int)Math.Round(p * 0.2, MidpointRounding.AwayFromZero));
-        float size = p - gap, off = gap / 2, radius = size * 0.28f;
-        var color = rgb ?? 0x111216;
-        var alpha = rgb is null ? 0.35f : 1f;
+        var gap = Math.Max(1, (int)Math.Round(p * (double)_housing.Gap, MidpointRounding.AwayFromZero));
+        float size = p - gap, off = gap / 2, radius = size * _housing.Corner;
+        var color = rgb ?? _housing.Unlit;
+        var alpha = rgb is null ? _housing.UnlitAlpha : 1f;
         for (var y = 0; y < p; y++)
         {
             for (var x = 0; x < p; x++)
             {
                 var coverage = Coverage(RoundRect(x + 0.5f, y + 0.5f, off, off, size, size, radius));
                 if (coverage <= 0) continue;
-                var px = Over(PanelBackground, color, coverage * alpha);
+                var px = Over(_housing.Back, color, coverage * alpha);
                 if (rgb is not null && p >= 6)
                 {
                     // A brighter core, as a lit LED die looks through its lens.
@@ -286,43 +283,64 @@ public sealed class SignRenderer
             }
         });
 
-        // Bracket arm running off to the left wall.
-        Fill(0, oy + 52 * u, ox + 12 * u, 13 * u, 0, (x, y) => Gradient((y - (oy + 52 * u)) / (13 * u), ArmStops), 1);
-
-        // The steel box behind the glass, with a soft shadow under it; its lower edge shows under the front.
-        float bx = ox + 9 * u, by = oy + 30 * u, bw = 266 * u, bh = 104 * u;
-        var spread = 14 * u;
-        for (var y = (int)(by - spread); y < by + bh + 6 * u + spread; y++)
+        // The mount: a bracket arm running off to the left wall, or poles up to the ceiling.
+        if (_housing.Arm is { } arm)
+            Fill(0, oy + arm.Y * u, ox + 12 * u, arm.Height * u, 0, (x, y) => Gradient((y - (oy + arm.Y * u)) / (arm.Height * u), ArmStops), 1);
+        if (_housing.Poles is { } poles)
         {
-            for (var x = (int)(bx - spread); x < bx + bw + spread; x++)
+            // Each runs from the top of the screen to just behind the front's upper edge.
+            foreach (var at in poles.X)
             {
-                if (x < 0 || y < 0 || x >= Width || y >= Height) continue;
-                var d = RoundRect(x + 0.5f, y + 0.5f, bx, by + 6 * u, bw, bh, 5 * u);
-                var a = 0.45f * Sq(Math.Clamp(1 - d / spread, 0, 1));
-                if (a > 0) _backdrop[y * Width + x] = unchecked((int)0xFF000000) | Over(_backdrop[y * Width + x], 0x000000, a);
+                var left = ox + (at - poles.Width / 2) * u;
+                Fill(left, 0, poles.Width * u, oy + (_housing.FrontY + 2) * u, 0, (x, y) => Gradient((x - left) / (poles.Width * u), ArmStops), 1);
             }
         }
-        Fill(bx, by, bw, bh, 5 * u, (x, y) => Gradient((y - by) / bh, BoxStops), 1);
+
+        // The steel box behind the glass, with a soft shadow under it; its lower edge shows under the front.
+        if (_housing.Box is { } box)
+        {
+            float bx = ox + box.X * u, by = oy + box.Y * u, bw = box.W * u, bh = box.H * u;
+            var spread = 14 * u;
+            for (var y = (int)(by - spread); y < by + bh + 6 * u + spread; y++)
+            {
+                for (var x = (int)(bx - spread); x < bx + bw + spread; x++)
+                {
+                    if (x < 0 || y < 0 || x >= Width || y >= Height) continue;
+                    var d = RoundRect(x + 0.5f, y + 0.5f, bx, by + 6 * u, bw, bh, box.Radius * u);
+                    var a = 0.45f * Sq(Math.Clamp(1 - d / spread, 0, 1));
+                    if (a > 0) _backdrop[y * Width + x] = unchecked((int)0xFF000000) | Over(_backdrop[y * Width + x], 0x000000, a);
+                }
+            }
+            Fill(bx, by, bw, bh, box.Radius * u, (x, y) => Gradient((y - by) / bh, BoxStops), 1);
+        }
 
         // Glass front: a lighter line under its lower edge, a grey rim, then black.
-        float gw = GlassW * u, gh = GlassH * u, gr = GlassRadius * u;
-        Fill(ox, oy + u, gw, gh, gr, (_, _) => 0x3A3C40, 1);
-        Fill(ox, oy, gw, gh, gr, (_, _) => 0x1C1D20, 1);
-        Fill(ox + 1.2f * u, oy + 1.2f * u, gw - 2.4f * u, gh - 2.4f * u, gr - 1.2f * u, (_, _) => 0x000000, 1);
-        Fill(ox + 1.7f * u, oy + 1.7f * u, gw - 3.4f * u, gh - 3.4f * u, gr - 1.7f * u, (_, _) => 0x050506, 1);
+        float fx = ox + _housing.FrontX * u, fy = oy + _housing.FrontY * u, gw = _housing.FrontW * u, gh = _housing.FrontH * u, gr = _housing.Radius * u;
+        Fill(fx, fy + u, gw, gh, gr, (_, _) => 0x3A3C40, 1);
+        Fill(fx, fy, gw, gh, gr, (_, _) => 0x1C1D20, 1);
+        Fill(fx + 1.2f * u, fy + 1.2f * u, gw - 2.4f * u, gh - 2.4f * u, gr - 1.2f * u, (_, _) => 0x000000, 1);
+        Fill(fx + 1.7f * u, fy + 1.7f * u, gw - 3.4f * u, gh - 3.4f * u, gr - 1.7f * u, (_, _) => 0x050506, 1);
 
         DrawGlassOverlay();
     }
 
     /// <summary>
-    /// What lies on the glass: the two pictograms with the light sensor, and the reflections of the
-    /// ceiling. Over the bezel it is painted straight into the backdrop; over the LED matrix it is
+    /// What lies on the glass: the two pictograms with the light sensor (where the sign has them),
+    /// and the reflections of the ceiling. Coordinates here start at the front's own corner. Over the bezel it is painted straight into the backdrop; over the LED matrix it is
     /// kept aside, to be laid over the dots each time they change.
     /// </summary>
     private void DrawGlassOverlay()
     {
         float u = _pitch;
-        int gw = (int)(GlassW * u), gh = (int)(GlassH * u), panelW = _cols * _pitch, panelH = _rows * _pitch;
+        int gw = (int)(_housing.FrontW * u), gh = (int)(_housing.FrontH * u), panelW = _cols * _pitch, panelH = _rows * _pitch;
+        var (ceiling, glint) = (_housing.Ceiling, _housing.Glint);
+        // The ceiling is brightest at its top left and fades down and a little to the right; the
+        // glint is brightest along its middle.
+        float cx = ceiling.Length > 0 ? ceiling.Min(p => p.X) : 0, cy = ceiling.Length > 0 ? ceiling.Min(p => p.Y) : 0;
+        float ax = ceiling.Length > 0 ? (ceiling.Max(p => p.X) - cx) / 4 : 1, ay = ceiling.Length > 0 ? ceiling.Max(p => p.Y) - cy : 1;
+        float glintLeft = glint.Length > 0 ? glint.Min(p => p.X) : 0, glintRight = glint.Length > 0 ? glint.Max(p => p.X) : 1;
+        int frontLeft = _originX + (int)(_housing.FrontX * u), frontTop = _originY + (int)(_housing.FrontY * u);
+        int panelDx = (int)(_housing.PanelX - _housing.FrontX) * _pitch, panelDy = (int)(_housing.PanelY - _housing.FrontY) * _pitch;
         var pins = PinOutlines(u);
         float icon = 8 * u, sensor = 2.6f * u, gap = 3.2f * u;
         var marksLeft = (gw - (icon * 2 + sensor + gap * 2)) / 2;
@@ -337,7 +355,7 @@ public sealed class SignRenderer
             for (var x = 0; x < gw; x++)
             {
                 float px = x + 0.5f, py = y + 0.5f;
-                var inside = Coverage(RoundRect(px, py, 0, 0, gw, gh, GlassRadius * u));
+                var inside = Coverage(RoundRect(px, py, 0, 0, gw, gh, _housing.Radius * u));
                 if (inside <= 0) continue;
                 float a = 0, r = 0, g = 0, b = 0;                       // premultiplied, in 0…1
                 void Paint(int rgb, float alpha)
@@ -351,7 +369,7 @@ public sealed class SignRenderer
                 }
 
                 // Pictograms and the sensor between them.
-                if (py > marksTop - u && py < marksTop + icon + u)
+                if (_housing.Pins && py > marksTop - u && py < marksTop + icon + u)
                 {
                     for (var k = 0; k < 2; k++)
                     {
@@ -368,34 +386,34 @@ public sealed class SignRenderer
 
                 // Reflections, in LED pitches as in the page's SVG.
                 float sx = px / u, sy = py / u;
-                var ceiling = sy < 67 ? PolygonCoverage(sx, sy, CeilingReflection, u) : 0;
-                if (ceiling > 0)
+                var lit = ceiling.Length > 2 && sy < cy + ay + 1 ? PolygonCoverage(sx, sy, ceiling, u) : 0;
+                if (lit > 0)
                 {
-                    var t = Math.Clamp((sx * 71 + sy * 66) / (71f * 71 + 66 * 66), 0, 1);
+                    var t = Math.Clamp(((sx - cx) * ax + (sy - cy) * ay) / (ax * ax + ay * ay), 0, 1);
                     var alpha = t < 0.7f ? Lerp(0.11f, 0.04f, t / 0.7f) : Lerp(0.04f, 0.015f, (t - 0.7f) / 0.3f);
-                    Paint(0xFFFFFF, alpha * ceiling);
+                    Paint(0xFFFFFF, alpha * lit);
                 }
-                foreach (var (x0, y0, x1, y1) in Seams)
+                foreach (var (x0, y0, x1, y1) in _housing.Seams)
                 {
                     if (sy > y1 + 1 || sx < x1 - 1 || sx > x0 + 1) continue;
                     var d = DistanceToSegment(sx, sy, x0, y0, x1, y1) * u;
                     Paint(0x000000, 0.55f * Coverage(d - 0.3f * u));
                 }
-                var glint = sx > 105 && sx < 173 ? PolygonCoverage(sx, sy, Glint, u) : 0;
-                if (glint > 0)
+                var shine = glint.Length > 2 && sx > glintLeft - 1 && sx < glintRight + 1 ? PolygonCoverage(sx, sy, glint, u) : 0;
+                if (shine > 0)
                 {
-                    var across = (sx - 106) / 66;
-                    Paint(0xFFFFFF, 0.056f * (1 - MathF.Abs(across * 2 - 1)) * glint);
+                    var across = (sx - glintLeft) / (glintRight - glintLeft);
+                    Paint(0xFFFFFF, 0.056f * (1 - MathF.Abs(across * 2 - 1)) * shine);
                 }
                 if (a <= 0) continue;
 
-                int lx = x - PanelX * _pitch, ly = y - PanelY * _pitch;
+                int lx = x - panelDx, ly = y - panelDy;
                 if (lx >= 0 && ly >= 0 && lx < panelW && ly < panelH)
                 {
                     _overlay[ly * panelW + lx] = ((int)(a * 255 + 0.5f) << 24) | Pack(r, g, b) & 0xFFFFFF;
                     continue;
                 }
-                int wx = _originX + x, wy = _originY + y;
+                int wx = frontLeft + x, wy = frontTop + y;
                 if (wx < 0 || wy < 0 || wx >= Width || wy >= Height) continue;
                 var under = _backdrop[wy * Width + wx];
                 _backdrop[wy * Width + wx] = Pack(
@@ -409,9 +427,6 @@ public sealed class SignRenderer
     private static readonly (float T, int Rgb)[] WallStops = [(0, 0x3B3D42), (0.45f, 0x232427), (1, 0x131416)];
     private static readonly (float T, int Rgb)[] ArmStops = [(0, 0x0D0D0E), (0.55f, 0x222326), (1, 0x0B0B0C)];
     private static readonly (float T, int Rgb)[] BoxStops = [(0, 0x17181A), (0.78f, 0x2C2E31), (0.9f, 0x55585C), (1, 0x1D1E20)];
-    private static readonly (float X, float Y)[] CeilingReflection = [(0, 0), (284, 0), (284, 40), (206, 58), (120, 50), (0, 66)];
-    private static readonly (float X, float Y)[] Glint = [(150, 0), (172, 0), (128, 124), (106, 124)];
-    private static readonly (float, float, float, float)[] Seams = [(92, 0, 78, 53), (176, 0, 163, 54), (246, 0, 240, 49)];
 
     /// <summary>The two map-pin pictograms as polylines, in pixels within an 8-pitch square.</summary>
     private static (float X, float Y)[][][] PinOutlines(float u)

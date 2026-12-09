@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Regenerates src/hours.js: the first and last train of the day for every platform, from the
+// Regenerates src/signs/moscow-bkl/hours.js: the first and last train of the day for every platform, from the
 // metro app's station list.
 //
 //   node tools/build-hours.mjs SCHEMA.json
@@ -11,8 +11,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { nameKey } from '../server.mjs';
-import { LINES } from '../src/stations.js';
-import { CIRCULAR } from '../src/service.js';
+import { LINES } from '../src/signs/moscow-bkl/stations.js';
+import { CIRCULAR } from '../src/signs/moscow-bkl/service.js';
 
 const schemaFile = process.argv[2];
 if (!schemaFile) {
@@ -67,5 +67,5 @@ export const HOURS = {
 ${out.join('\n')}
 };
 `;
-writeFileSync(fileURLToPath(new URL('../src/hours.js', import.meta.url)), text);
+writeFileSync(fileURLToPath(new URL('../src/signs/moscow-bkl/hours.js', import.meta.url)), text);
 console.log(`${known} of ${platforms} platforms have first and last trains`);

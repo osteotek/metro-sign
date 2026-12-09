@@ -1,8 +1,10 @@
-// macOS screen saver: the Moscow Metro countdown sign, drawn natively.
+// macOS screen saver: a metro platform sign (Moscow's countdown board, New York's countdown
+// clock, …), drawn natively.
 //
-// The fonts, layout and train simulation are the web page's own JavaScript, run here in
-// JavaScriptCore (metro-sign.js, bundled from ../src). This file asks it for the LED matrix and
-// draws the dots, the glow and the housing with Core Graphics. There is no web view: web views
+// The signs themselves — fonts, layout, trains, settings, even the shape of the housing — are
+// the web page's own JavaScript, run here in JavaScriptCore (metro-sign.js, bundled from ../src).
+// This file asks it for the LED matrix and draws the dots, the glow and the housing with Core
+// Graphics; it knows nothing about any one sign. There is no web view: web views
 // inside screen savers go blank on recent macOS.
 
 import AppKit
@@ -16,12 +18,12 @@ final class MetroSignView: ScreenSaverView {
     private static let moduleName = Bundle(for: MetroSignView.self).bundleIdentifier ?? "com.github.osteotek.MetroSignSaver"
     private let defaults = ScreenSaverDefaults(forModuleWithName: MetroSignView.moduleName)
 
-    /// Test hooks for saver/render-test.swift: freeze the countdown ("02:48", "none") and the clock.
+    /// Test hooks for saver/render-test.swift: freeze the sign ("02:48", "none", "closed") and the clock.
     @objc dynamic var debugFixedCountdown: String? {
         didSet { if context != nil { configure() } }
     }
     @objc dynamic var debugNow: NSNumber?
-    /// Settings to use instead of the saved ones (same keys), and the display to act as (1, 2, …).
+    /// Settings to use instead of the saved ones (same names), and the display to act as (1, 2, …).
     @objc dynamic var debugSettings: NSDictionary? {
         didSet { if context != nil { configure() } }
     }
@@ -63,10 +65,65 @@ final class MetroSignView: ScreenSaverView {
     private var glow: CGImage?
     private var glowLeds = [UInt8]()
 
-    // Housing size in LED pitches, as in the page's styles.css.
-    private let housing = CGSize(width: 284, height: 134)
-    private let glass = CGRect(x: 0, y: 0, width: 284, height: 124)
-    private let panelOrigin = CGPoint(x: 14, y: 13)
+    /// The box around the LED matrix as the sign's module describes it, in LED pitches.
+    private struct Housing {
+        var size = CGSize(width: 284, height: 134)
+        var panel = CGPoint(x: 14, y: 13)
+        var front = CGRect(x: 0, y: 0, width: 284, height: 124)
+        var radius: CGFloat = 21
+        var box: (rect: CGRect, radius: CGFloat)?        // the steel box behind the front
+        var arm: (y: CGFloat, height: CGFloat)?          // a bracket arm to the wall on the left
+        var poles: (x: [CGFloat], width: CGFloat)?       // poles up to the ceiling
+        var pins = false                                 // the two pictograms under the screen
+        var ceiling = [CGPoint](), glint = [CGPoint]()   // reflections, from the front's corner
+        var seams = [(CGPoint, CGPoint)]()
+        var gap = 0.2, corner: CGFloat = 0.28            // the LED dots: gap and roundness, in parts of a pitch
+        var unlit = 0x111216, unlitAlpha: CGFloat = 0.35, back = 0x040405
+
+        init() {}
+
+        init(_ d: [AnyHashable: Any]) {
+            func n(_ value: Any?) -> CGFloat { CGFloat((value as? NSNumber)?.doubleValue ?? 0) }
+            func dict(_ value: Any?) -> [AnyHashable: Any]? { value as? [AnyHashable: Any] }
+            func points(_ value: Any?) -> [CGPoint] {
+                (value as? [[Any]] ?? []).filter { $0.count >= 2 }.map { CGPoint(x: n($0[0]), y: n($0[1])) }
+            }
+            func hex(_ value: Any?, _ fallback: Int) -> Int {
+                guard let text = value as? String, let rgb = Int(text.dropFirst(), radix: 16) else { return fallback }
+                return rgb
+            }
+            size = CGSize(width: n(d["width"]), height: n(d["height"]))
+            if let p = dict(d["panel"]) { panel = CGPoint(x: n(p["x"]), y: n(p["y"])) }
+            if let f = dict(d["front"]) {
+                front = CGRect(x: n(f["x"]), y: n(f["y"]), width: n(f["width"]), height: n(f["height"]))
+                radius = n(f["radius"])
+            }
+            if let b = dict(d["box"]) {
+                box = (CGRect(x: n(b["x"]), y: n(b["y"]), width: n(b["width"]), height: n(b["height"])), n(b["radius"]))
+            }
+            if let m = dict(d["mount"]) {
+                if m["kind"] as? String == "arm" { arm = (n(m["y"]), n(m["height"])) }
+                if m["kind"] as? String == "poles" { poles = ((m["x"] as? [Any] ?? []).map { n($0) }, n(m["width"])) }
+            }
+            pins = d["marks"] as? String == "pins"
+            if let r = dict(d["reflection"]) {
+                ceiling = points(r["ceiling"])
+                glint = points(r["glint"])
+                seams = (r["seams"] as? [[Any]] ?? []).filter { $0.count >= 4 }.map {
+                    (CGPoint(x: n($0[0]), y: n($0[1])), CGPoint(x: n($0[2]), y: n($0[3])))
+                }
+            }
+            if let led = dict(d["led"]) {
+                gap = Double(n(led["gap"]))
+                corner = n(led["corner"])
+                unlit = hex(led["unlit"], unlit)
+                unlitAlpha = n(led["unlitAlpha"])
+                back = hex(led["back"], back)
+            }
+        }
+    }
+
+    private var housing = Housing()
 
     // MARK: Life cycle
 
@@ -117,16 +174,25 @@ final class MetroSignView: ScreenSaverView {
         }
         context = ctx
         self.api = api
-        cols = Int(api.forProperty("width").toInt32())
-        rows = Int(api.forProperty("height").toInt32())
         configure()
     }
 
-    // Saved settings. "line" and "station" are for every display; "line.2" and "station.2"
-    // override them on the second display, and so on. The rest apply everywhere.
-    private func setting(_ key: String) -> Any? {
-        if let debugSettings { return debugSettings[key] }
-        return defaults?.object(forKey: key)
+    // Saved settings are names and text values; what the names mean is the script's business
+    // (saver/entry.js). Earlier versions saved numbers and booleans, which read as text too.
+    private func storedValues() -> [String: Any] {
+        if let debugSettings { return debugSettings as? [String: Any] ?? [:] }
+        var stored: [String: Any] = [:]
+        let names = api?.invokeMethod("storedNames", withArguments: [])?.toArray() ?? []
+        for case let name as String in names {
+            if let value = defaults?.object(forKey: name) { stored[name] = Self.text(value) }
+        }
+        return stored
+    }
+
+    private static func text(_ value: Any) -> String {
+        if let string = value as? String { return string }
+        if let number = value as? NSNumber { return number.stringValue }
+        return "\(value)"
     }
 
     /// Which display this view is on, counting from 1 in the system's order (the preview acts as 1).
@@ -136,36 +202,22 @@ final class MetroSignView: ScreenSaverView {
         return index + 1
     }
 
-    /// The line and station chosen for a display: its own if it has them, otherwise the shared ones.
-    private func station(forDisplay display: Int) -> (line: String?, station: String?) {
-        if let line = setting("line.\(display)") as? String, let station = setting("station.\(display)") as? String {
-            return (line, station)
-        }
-        return (setting("line") as? String, setting("station") as? String)
-    }
-
     /// Applies the saved settings (or the defaults) to the sign.
     private func configure() {
         guard let api else { return }
-        var options: [String: Any] = [:]
-        let chosenStation = station(forDisplay: displayNumber)
-        if let line = chosenStation.line { options["line"] = line }
-        if let station = chosenStation.station { options["station"] = station }
-        // No headway, or 0: trains as far apart as is usual at each time of day.
-        if let headway = setting("headway") as? NSNumber, headway.intValue > 0 { options["headway"] = headway.intValue }
-        if let hours = setting("hours") as? NSNumber { options["hours"] = hours.boolValue }
-        if let brightness = setting("brightness") as? NSNumber { options["brightness"] = brightness.intValue }
-        if let languages = setting("languages") as? String { options["languages"] = languages }
-        if let arrival = setting("arrival") as? String { options["arrival"] = arrival }
-        if let cars = setting("cars") as? NSNumber { options["cars"] = cars.boolValue }
-        if let fixed = debugFixedCountdown { options["fixed"] = fixed }
-        let chosen = api.invokeMethod("configure", withArguments: [options])
+        guard let chosen = api.invokeMethod("configure", withArguments: [storedValues(), displayNumber, debugFixedCountdown ?? ""]),
+              chosen.isObject else { return }
+        cols = Int(chosen.forProperty("width").toInt32())
+        rows = Int(chosen.forProperty("height").toInt32())
+        housing = Housing(chosen.forProperty("housing").toDictionary() ?? [:])
         // The colour of every palette index the frames use; index 0 is an unlit LED.
         palette.removeAll()
-        for (index, hex) in (chosen?.forProperty("palette").toArray() ?? []).enumerated() {
+        for (index, hex) in (chosen.forProperty("palette").toArray() ?? []).enumerated() {
             if let hex = hex as? String, let rgb = Self.rgb(hex) { palette[UInt8(index)] = rgb }
         }
         configuredDisplay = displayNumber
+        layout = nil            // another sign has another size and another housing
+        leds.removeAll()
         sprites.removeAll()
         panelLeds.removeAll()
         glowLeds.removeAll()
@@ -196,7 +248,7 @@ final class MetroSignView: ScreenSaverView {
             configure()
             leds.removeAll()
         }
-        // The screen changes once a second, except while the train strip slides.
+        // The screen changes once a second, except while something on it is moving.
         let second = Int(nowMs / 1000)
         guard sliding || second != lastSecond || leds.isEmpty else { return }
         lastSecond = second
@@ -225,7 +277,7 @@ final class MetroSignView: ScreenSaverView {
         let u = layout.u
         if let backdrop { Self.draw(backdrop, in: CGRect(origin: .zero, size: size), ctx) }
 
-        let panelRect = CGRect(x: layout.origin.x + panelOrigin.x * u, y: layout.origin.y + panelOrigin.y * u,
+        let panelRect = CGRect(x: layout.origin.x + housing.panel.x * u, y: layout.origin.y + housing.panel.y * u,
                                width: CGFloat(cols) * u, height: CGFloat(rows) * u)
         updatePanel()
         if let image = panel?.makeImage() {
@@ -246,33 +298,37 @@ final class MetroSignView: ScreenSaverView {
             ctx.restoreGState()
         }
         if let overlay {
-            Self.draw(overlay, in: CGRect(x: layout.origin.x, y: layout.origin.y, width: glass.width * u, height: glass.height * u), ctx)
+            Self.draw(overlay, in: frontRect(layout), ctx)
         }
     }
 
     /// Works out the LED size for this view and rebuilds the cached layers if it changed.
     private func prepare(size: CGSize, scale: CGFloat) {
         guard size.width > 0, size.height > 0 else { layout = nil; return }
-        let fit = min(size.width * 0.94 / housing.width, size.height * 0.9 / housing.height)
+        let fit = min(size.width * 0.94 / housing.size.width, size.height * 0.9 / housing.size.height)
         let pitch = max(1, Int(floor(fit * scale)))     // whole device pixels per LED keeps dots crisp
         let u = CGFloat(pitch) / scale
         let snap = { (v: CGFloat) in (v * scale).rounded() / scale }
-        let origin = CGPoint(x: snap((size.width - housing.width * u) / 2), y: snap((size.height - housing.height * u) / 2))
+        let origin = CGPoint(x: snap((size.width - housing.size.width * u) / 2), y: snap((size.height - housing.size.height * u) / 2))
         let next = Layout(size: size, scale: scale, pitch: pitch, u: u, origin: origin)
         guard next != layout else { return }
         layout = next
         backdrop = Self.render(size: size, scale: scale) { self.drawBackdrop($0, next) }
-        overlay = Self.render(size: CGSize(width: glass.width * u, height: glass.height * u), scale: scale) { self.drawOverlay($0, u) }
+        overlay = Self.render(size: CGSize(width: housing.front.width * u, height: housing.front.height * u), scale: scale) { self.drawOverlay($0, u) }
         panel = Self.bitmap(width: cols * pitch, height: rows * pitch)
         panelLeds.removeAll()
         sprites.removeAll()
         glowLeds.removeAll()
     }
 
+    /// The glass front, in the view's points.
+    private func frontRect(_ layout: Layout) -> CGRect {
+        let u = layout.u, f = housing.front
+        return CGRect(x: layout.origin.x + f.minX * u, y: layout.origin.y + f.minY * u, width: f.width * u, height: f.height * u)
+    }
+
     private func glassPath(_ layout: Layout) -> CGPath {
-        let u = layout.u
-        let rect = CGRect(x: layout.origin.x, y: layout.origin.y, width: glass.width * u, height: glass.height * u)
-        return CGPath(roundedRect: rect, cornerWidth: 21 * u, cornerHeight: 21 * u, transform: nil)
+        CGPath(roundedRect: frontRect(layout), cornerWidth: housing.radius * layout.u, cornerHeight: housing.radius * layout.u, transform: nil)
     }
 
     // MARK: LED matrix
@@ -281,22 +337,22 @@ final class MetroSignView: ScreenSaverView {
     private func sprite(_ rgb: (CGFloat, CGFloat, CGFloat)?, pitch p: Int) -> CGImage? {
         guard let ctx = Self.bitmap(width: p, height: p) else { return nil }
         let cell = CGRect(x: 0, y: 0, width: p, height: p)
-        ctx.setFillColor(Self.color(0x040405))
+        ctx.setFillColor(Self.color(housing.back))
         ctx.fill(cell)
         if let rgb {
             ctx.setFillColor(CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1))
         } else {
-            ctx.setFillColor(Self.color(0x111216, alpha: 0.35))
+            ctx.setFillColor(Self.color(housing.unlit, alpha: housing.unlitAlpha))
         }
         if p < 3 {
             if rgb != nil { ctx.fill(cell) }
             return ctx.makeImage()
         }
-        let gap = max(1, Int((Double(p) * 0.2).rounded()))
+        let gap = max(1, Int((Double(p) * housing.gap).rounded()))
         let dotSize = CGFloat(p - gap)
         // The dot sits towards the cell's top-left, as on the page; this context's y runs upwards.
         let dot = CGRect(x: CGFloat(gap / 2), y: CGFloat(p - gap / 2) - dotSize, width: dotSize, height: dotSize)
-        let path = CGPath(roundedRect: dot, cornerWidth: dotSize * 0.28, cornerHeight: dotSize * 0.28, transform: nil)
+        let path = CGPath(roundedRect: dot, cornerWidth: dotSize * housing.corner, cornerHeight: dotSize * housing.corner, transform: nil)
         ctx.addPath(path)
         ctx.fillPath()
         if rgb != nil, p >= 6, let core = CGGradient(
@@ -399,48 +455,66 @@ final class MetroSignView: ScreenSaverView {
         }
         ctx.translateBy(x: o.x, y: o.y)
 
-        // Bracket arm running off to the left wall.
-        let arm = CGRect(x: -o.x, y: 52 * u, width: o.x + 12 * u, height: 13 * u)
-        Self.fill(arm, [(0x0d0d0e, 1, 0), (0x222326, 1, 0.55), (0x0b0b0c, 1, 1)], ctx)
+        // The mount: a bracket arm running off to the left wall, or poles up to the ceiling.
+        let steel: [(Int, CGFloat, CGFloat)] = [(0x0d0d0e, 1, 0), (0x222326, 1, 0.55), (0x0b0b0c, 1, 1)]
+        if let arm = housing.arm {
+            Self.fill(CGRect(x: -o.x, y: arm.y * u, width: o.x + 12 * u, height: arm.height * u), steel, ctx)
+        }
+        if let poles = housing.poles {
+            // Each runs from the top of the screen to just behind the front's upper edge.
+            for x in poles.x {
+                let pole = CGRect(x: (x - poles.width / 2) * u, y: -o.y, width: poles.width * u, height: o.y + (housing.front.minY + 2) * u)
+                Self.fill(pole, steel, ctx, across: true)
+            }
+        }
 
         // The steel box behind the glass; its lower edge shows under the front.
-        let box = CGRect(x: 9 * u, y: 30 * u, width: 266 * u, height: 104 * u)
-        let boxPath = CGPath(roundedRect: box, cornerWidth: 5 * u, cornerHeight: 5 * u, transform: nil)
-        ctx.saveGState()
-        // Shadow offsets are in device pixels, y up, whatever the current transform.
-        ctx.setShadow(offset: CGSize(width: 0, height: -6 * u * layout.scale), blur: 14 * u * layout.scale, color: CGColor(gray: 0, alpha: 0.45))
-        ctx.addPath(boxPath)
-        ctx.setFillColor(Self.color(0x2c2e31))
-        ctx.fillPath()
-        ctx.restoreGState()
-        ctx.saveGState()
-        ctx.addPath(boxPath)
-        ctx.clip()
-        Self.fill(box, [(0x17181a, 1, 0), (0x2c2e31, 1, 0.78), (0x55585c, 1, 0.9), (0x1d1e20, 1, 1)], ctx)
-        ctx.restoreGState()
+        if let (rect, radius) = housing.box {
+            let box = CGRect(x: rect.minX * u, y: rect.minY * u, width: rect.width * u, height: rect.height * u)
+            let boxPath = CGPath(roundedRect: box, cornerWidth: radius * u, cornerHeight: radius * u, transform: nil)
+            ctx.saveGState()
+            // Shadow offsets are in device pixels, y up, whatever the current transform.
+            ctx.setShadow(offset: CGSize(width: 0, height: -6 * u * layout.scale), blur: 14 * u * layout.scale, color: CGColor(gray: 0, alpha: 0.45))
+            ctx.addPath(boxPath)
+            ctx.setFillColor(Self.color(0x2c2e31))
+            ctx.fillPath()
+            ctx.restoreGState()
+            ctx.saveGState()
+            ctx.addPath(boxPath)
+            ctx.clip()
+            Self.fill(box, [(0x17181a, 1, 0), (0x2c2e31, 1, 0.78), (0x55585c, 1, 0.9), (0x1d1e20, 1, 1)], ctx)
+            ctx.restoreGState()
+        }
 
         // Glass front: a lighter line under its lower edge, a grey rim, then black.
-        let front = CGRect(x: 0, y: 0, width: glass.width * u, height: glass.height * u)
+        let f = housing.front, r = housing.radius
+        let front = CGRect(x: f.minX * u, y: f.minY * u, width: f.width * u, height: f.height * u)
         let rounded = { (rect: CGRect, radius: CGFloat) in CGPath(roundedRect: rect, cornerWidth: max(0, radius), cornerHeight: max(0, radius), transform: nil) }
-        ctx.addPath(rounded(front.offsetBy(dx: 0, dy: u), 21 * u))
+        ctx.addPath(rounded(front.offsetBy(dx: 0, dy: u), r * u))
         ctx.setFillColor(Self.color(0x3a3c40))
         ctx.fillPath()
-        ctx.addPath(rounded(front, 21 * u))
+        ctx.addPath(rounded(front, r * u))
         ctx.setFillColor(Self.color(0x1c1d20))
         ctx.fillPath()
-        ctx.addPath(rounded(front.insetBy(dx: 1.2 * u, dy: 1.2 * u), 19.8 * u))
+        ctx.addPath(rounded(front.insetBy(dx: 1.2 * u, dy: 1.2 * u), (r - 1.2) * u))
         ctx.setFillColor(Self.color(0x000000))
         ctx.fillPath()
-        ctx.addPath(rounded(front.insetBy(dx: 1.7 * u, dy: 1.7 * u), 19.3 * u))
+        ctx.addPath(rounded(front.insetBy(dx: 1.7 * u, dy: 1.7 * u), (r - 1.7) * u))
         ctx.setFillColor(Self.color(0x050506))
         ctx.fillPath()
     }
 
-    /// What lies over the LEDs: the two pictograms with the light sensor, and the reflections.
+    /// What lies over the LEDs: the pictograms with the light sensor (where the sign has them),
+    /// and the reflections. Drawn from the front's own corner.
     private func drawOverlay(_ ctx: CGContext, _ u: CGFloat) {
-        let front = CGRect(x: 0, y: 0, width: glass.width * u, height: glass.height * u)
-        ctx.addPath(CGPath(roundedRect: front, cornerWidth: 21 * u, cornerHeight: 21 * u, transform: nil))
+        let front = CGRect(x: 0, y: 0, width: housing.front.width * u, height: housing.front.height * u)
+        ctx.addPath(CGPath(roundedRect: front, cornerWidth: housing.radius * u, cornerHeight: housing.radius * u, transform: nil))
         ctx.clip()
+        if housing.pins { drawPins(ctx, u, front) }
+        drawReflections(ctx, u)
+    }
+
+    private func drawPins(_ ctx: CGContext, _ u: CGFloat, _ front: CGRect) {
 
         // Pictograms: two map pins, 8 pitches square, with the sensor between them.
         let icon = 8 * u, sensor = 2.6 * u, gap = 3.2 * u
@@ -483,87 +557,117 @@ final class MetroSignView: ScreenSaverView {
             }
         }
 
-        // Reflections: the bright ceiling with its panel joints, and a glint. Coordinates are
-        // in LED pitches, as in the page's SVG.
-        ctx.scaleBy(x: u, y: u)
-        let ceiling = CGMutablePath()
-        ceiling.addLines(between: [CGPoint(x: 0, y: 0), CGPoint(x: 284, y: 0), CGPoint(x: 284, y: 40),
-                                   CGPoint(x: 206, y: 58), CGPoint(x: 120, y: 50), CGPoint(x: 0, y: 66)])
-        ceiling.closeSubpath()
-        ctx.saveGState()
-        ctx.addPath(ceiling)
-        ctx.clip()
-        if let g = Self.gradient([(0xffffff, 0.11, 0), (0xffffff, 0.04, 0.7), (0xffffff, 0.015, 1)]) {
-            ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: 71, y: 66), options: [.drawsAfterEndLocation])
+    }
+
+    /// Reflections: the bright ceiling with its panel joints, and a glint. Coordinates are in
+    /// LED pitches, as in the page's SVG.
+    private func drawReflections(_ ctx: CGContext, _ u: CGFloat) {
+        func path(_ points: [CGPoint]) -> CGPath {
+            let p = CGMutablePath()
+            p.addLines(between: points)
+            p.closeSubpath()
+            return p
         }
-        ctx.restoreGState()
+        ctx.scaleBy(x: u, y: u)
+        if housing.ceiling.count > 2 {
+            // Brightest at the top left, fading down and a little to the right.
+            let ceiling = path(housing.ceiling), box = ceiling.boundingBox
+            ctx.saveGState()
+            ctx.addPath(ceiling)
+            ctx.clip()
+            if let g = Self.gradient([(0xffffff, 0.11, 0), (0xffffff, 0.04, 0.7), (0xffffff, 0.015, 1)]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: box.minX, y: box.minY), end: CGPoint(x: box.minX + box.width / 4, y: box.maxY),
+                                       options: [.drawsAfterEndLocation])
+            }
+            ctx.restoreGState()
+        }
         ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.55))
         ctx.setLineWidth(0.6)
-        for (a, b) in [(CGPoint(x: 92, y: 0), CGPoint(x: 78, y: 53)), (CGPoint(x: 176, y: 0), CGPoint(x: 163, y: 54)),
-                       (CGPoint(x: 246, y: 0), CGPoint(x: 240, y: 49))] {
+        for (a, b) in housing.seams {
             ctx.move(to: a)
             ctx.addLine(to: b)
         }
         ctx.strokePath()
-        let glint = CGMutablePath()
-        glint.addLines(between: [CGPoint(x: 150, y: 0), CGPoint(x: 172, y: 0), CGPoint(x: 128, y: 124), CGPoint(x: 106, y: 124)])
-        glint.closeSubpath()
-        ctx.addPath(glint)
-        ctx.clip()
-        if let g = Self.gradient([(0xffffff, 0, 0), (0xffffff, 0.056, 0.5), (0xffffff, 0, 1)]) {
-            ctx.drawLinearGradient(g, start: CGPoint(x: 106, y: 0), end: CGPoint(x: 172, y: 0), options: [])
+        if housing.glint.count > 2 {
+            let glint = path(housing.glint), box = glint.boundingBox
+            ctx.addPath(glint)
+            ctx.clip()
+            if let g = Self.gradient([(0xffffff, 0, 0), (0xffffff, 0.056, 0.5), (0xffffff, 0, 1)]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: box.minX, y: 0), end: CGPoint(x: box.maxX, y: 0), options: [])
+            }
         }
     }
 
     // MARK: Options sheet
+    //
+    // Built from what the script says the chosen sign has: its lines and stations, and its
+    // settings as menus and checkboxes. Nothing here is particular to a sign.
 
     private var sheet: NSWindow?
+    private var sheetStored: [String: Any] = [:]     // the saved values the sheet was opened with
+    private var signPopup: NSPopUpButton?
     private var displayPopup: NSPopUpButton?
-    private var linePopup: NSPopUpButton?
+    private var groupPopup: NSPopUpButton?
     private var stationPopup: NSPopUpButton?
-    private var headwayPopup: NSPopUpButton?
-    private var languagesPopup: NSPopUpButton?
-    private var brightnessPopup: NSPopUpButton?
-    private var hoursCheck: NSButton?
-    private var arrivalCheck: NSButton?
-    private var carsCheck: NSButton?
-    private var lineList: [(id: String, name: String, stations: [String])] = []
-    private var stationChoices: [Int: (line: String, station: String)] = [:]   // by display; 0 = all
+    private var signIds: [String] = []
+    private var shownSign = ""
+    private var groupList: [(id: String, stations: [String])] = []
+    private var placeChoices: [Int: (group: String, station: String)] = [:]   // by display; 0 = all
     private var shownDisplay = 0
-
-    private static let headways: [(title: String, seconds: Int)] =
-        [("By time of day", 0), ("1.5 minutes", 90), ("2 minutes", 120), ("3 minutes", 180), ("4 minutes", 240), ("5 minutes", 300), ("8 minutes", 480)]
-    private static let brightnessLevels = [100, 75, 50, 30]
-    private static let languageChoices: [(title: String, value: String)] =
-        [("Russian and English", "ru,en"), ("Russian", "ru"), ("English", "en")]
+    // Each setting's control with the values it stands for: a menu's choices in order, or a
+    // checkbox's off and on.
+    private var optionControls: [(key: String, control: NSControl, values: [String])] = []
 
     override var hasConfigureSheet: Bool { true }
 
     override var configureSheet: NSWindow? {
         loadLogic()
-        lineList = (api?.invokeMethod("lines", withArguments: [])?.toArray() ?? []).compactMap { item in
-            guard let d = item as? [String: Any], let id = d["id"] as? String, let name = d["name"] as? String,
-                  let stations = d["stations"] as? [String] else { return nil }
-            return (id, name, stations)
-        }
+        sheetStored = storedValues()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        sheet = window
+        fillSheet(sign: nil)
+        return window
+    }
+
+    /// Lays the sheet out for a sign (nil: the saved one).
+    private func fillSheet(sign: String?) {
+        guard let window = sheet, let content = window.contentView, let api else { return }
         let displays = max(1, NSScreen.screens.count)
-        // What is saved now: the shared station, and any display's own.
-        stationChoices = [0: (setting("line") as? String ?? "11", setting("station") as? String ?? "Народное Ополчение")]
-        for display in 1...displays {
-            if let line = setting("line.\(display)") as? String, let station = setting("station.\(display)") as? String {
-                stationChoices[display] = (line, station)
+        var arguments: [Any] = [sheetStored, displays]
+        if let sign { arguments.append(sign) }
+        guard let model = api.invokeMethod("dialog", withArguments: arguments)?.toDictionary() else { return }
+        let signs = (model["signs"] as? [[String: Any]] ?? []).compactMap { item -> (id: String, name: String)? in
+            guard let id = item["id"] as? String, let name = item["name"] as? String else { return nil }
+            return (id, name)
+        }
+        signIds = signs.map(\.id)
+        shownSign = model["sign"] as? String ?? ""
+        groupList = (model["groups"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let id = item["id"] as? String, let stations = item["stations"] as? [String] else { return nil }
+            return (id, stations)
+        }
+        let groupTitles = (model["groups"] as? [[String: Any]] ?? []).compactMap { $0["title"] as? String }
+        placeChoices.removeAll()
+        for (display, place) in (model["places"] as? [Any] ?? []).enumerated() {
+            if let place = place as? [String: Any], let group = place["group"] as? String, let station = place["station"] as? String {
+                placeChoices[display] = (group, station)
             }
         }
+        let options = model["options"] as? [[String: Any]] ?? []
+        let checks = options.filter { $0["kind"] as? String == "check" }
+        let choices = options.filter { $0["kind"] as? String != "check" }
 
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 382), styleMask: [.titled], backing: .buffered, defer: false)
-        var y: CGFloat = 340
+        content.subviews.forEach { $0.removeFromSuperview() }
+        let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28)
+        window.setContentSize(NSSize(width: 480, height: height))
+        var y = height - 42
         func row(_ title: String, _ control: NSView) {
             let label = NSTextField(labelWithString: title)
             label.alignment = .right
             label.frame = NSRect(x: 16, y: y + 4, width: 110, height: 20)
-            control.frame = NSRect(x: 134, y: y, width: 306, height: 26)
-            window.contentView?.addSubview(label)
-            window.contentView?.addSubview(control)
+            control.frame = NSRect(x: 134, y: y, width: 326, height: 26)
+            content.addSubview(label)
+            content.addSubview(control)
             y -= 36
         }
         func popup(_ titles: [String], _ action: Selector?) -> NSPopUpButton {
@@ -574,80 +678,82 @@ final class MetroSignView: ScreenSaverView {
             return button
         }
 
+        let signMenu = popup(signs.map(\.name), #selector(signChanged))
+        signMenu.selectItem(at: signIds.firstIndex(of: shownSign) ?? 0)
         let display = popup(["All displays"] + (1...displays).map { "Display \($0)" }, #selector(displayChanged))
-        let lines = popup(lineList.map { "\($0.id) · \($0.name)" }, #selector(lineChanged))
+        display.isEnabled = displays > 1            // one display: there is only "all"
+        let groups = popup(groupTitles, #selector(groupChanged))
         let stations = popup([], #selector(stationChanged))
-        let headway = popup(Self.headways.map(\.title), nil)
-        let languages = popup(Self.languageChoices.map(\.title), nil)
-        let brightness = popup(Self.brightnessLevels.map { "\($0)%" }, nil)
-        let hours = NSButton(checkboxWithTitle: "Follow the metro’s first and last trains", target: nil, action: nil)
-        let arrival = NSButton(checkboxWithTitle: "Show “Train arrived” while a train is at the platform", target: nil, action: nil)
-        let cars = NSButton(checkboxWithTitle: "Show how full the cars are", target: nil, action: nil)
+        row("Sign:", signMenu)
         row("Display:", display)
-        row("Line:", lines)
+        row("\(model["groupLabel"] as? String ?? "Line"):", groups)
         row("Station:", stations)
-        row("Train every:", headway)
-        row("Languages:", languages)
-        row("Brightness:", brightness)
-        for box in [hours, arrival, cars] {
-            box.frame = NSRect(x: 134, y: y + 4, width: 306, height: 20)
-            window.contentView?.addSubview(box)
+        optionControls.removeAll()
+        for option in choices {
+            guard let key = option["key"] as? String, let list = option["choices"] as? [[String: Any]] else { continue }
+            let values = list.compactMap { $0["value"] as? String }
+            let menu = popup(list.compactMap { $0["label"] as? String }, nil)
+            // A saved value that is not on the list (set by hand) is shown as itself.
+            var all = values
+            if let value = option["value"] as? String, !all.contains(value) {
+                menu.addItem(withTitle: value)
+                all.append(value)
+            }
+            menu.selectItem(at: all.firstIndex(of: option["value"] as? String ?? "") ?? 0)
+            row("\(option["label"] as? String ?? key):", menu)
+            optionControls.append((key, menu, all))
+        }
+        for option in checks {
+            guard let key = option["key"] as? String, let on = option["on"] as? String, let off = option["off"] as? String else { continue }
+            let box = NSButton(checkboxWithTitle: option["label"] as? String ?? key, target: nil, action: nil)
+            box.state = option["value"] as? String == on ? .on : .off
+            box.frame = NSRect(x: 134, y: y + 4, width: 326, height: 20)
+            content.addSubview(box)
             y -= 28
+            optionControls.append((key, box, [off, on]))
         }
         let ok = NSButton(title: "OK", target: self, action: #selector(closeSheetSaving))
-        ok.frame = NSRect(x: 354, y: 14, width: 90, height: 30)
+        ok.frame = NSRect(x: 374, y: 14, width: 90, height: 30)
         ok.keyEquivalent = "\r"
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(closeSheet))
-        cancel.frame = NSRect(x: 258, y: 14, width: 90, height: 30)
+        cancel.frame = NSRect(x: 278, y: 14, width: 90, height: 30)
         cancel.keyEquivalent = "\u{1b}"
-        window.contentView?.addSubview(cancel)
-        window.contentView?.addSubview(ok)
+        content.addSubview(cancel)
+        content.addSubview(ok)
 
+        signPopup = signMenu
         displayPopup = display
-        linePopup = lines
+        groupPopup = groups
         stationPopup = stations
-        headwayPopup = headway
-        languagesPopup = languages
-        brightnessPopup = brightness
-        hoursCheck = hours
-        arrivalCheck = arrival
-        carsCheck = cars
-        display.isEnabled = displays > 1            // one display: there is only "all"
         shownDisplay = 0
         showStation(forDisplay: 0)
-        let seconds = (setting("headway") as? NSNumber)?.intValue ?? 0
-        headway.selectItem(at: Self.headways.firstIndex { $0.seconds == seconds } ?? 0)
-        let percent = (setting("brightness") as? NSNumber)?.intValue ?? 100
-        brightness.selectItem(at: Self.brightnessLevels.firstIndex(of: percent) ?? 0)
-        hours.state = (setting("hours") as? NSNumber)?.boolValue == false ? .off : .on
-        let language = setting("languages") as? String ?? "ru,en"
-        languages.selectItem(at: Self.languageChoices.firstIndex { $0.value == language } ?? 0)
-        arrival.state = (setting("arrival") as? String) == "blank" ? .off : .on
-        cars.state = (setting("cars") as? NSNumber)?.boolValue == true ? .on : .off
-        sheet = window
-        return window
     }
 
     /// Puts a display's station in the line and station menus (its own, or the shared one).
     private func showStation(forDisplay display: Int) {
-        guard let linePopup, let stationPopup else { return }
-        let choice = stationChoices[display] ?? stationChoices[0] ?? ("11", "Народное Ополчение")
-        linePopup.selectItem(at: lineList.firstIndex { $0.id == choice.line } ?? 0)
+        guard let groupPopup, let stationPopup, let choice = placeChoices[display] ?? placeChoices[0] else { return }
+        groupPopup.selectItem(at: groupList.firstIndex { $0.id == choice.group } ?? 0)
         fillStations()
         if stationPopup.itemTitles.contains(choice.station) { stationPopup.selectItem(withTitle: choice.station) }
     }
 
     private func fillStations() {
-        guard let linePopup, let stationPopup, lineList.indices.contains(linePopup.indexOfSelectedItem) else { return }
+        guard let groupPopup, let stationPopup, groupList.indices.contains(groupPopup.indexOfSelectedItem) else { return }
         stationPopup.removeAllItems()
-        stationPopup.addItems(withTitles: lineList[linePopup.indexOfSelectedItem].stations)
+        stationPopup.addItems(withTitles: groupList[groupPopup.indexOfSelectedItem].stations)
     }
 
     /// Remembers what the menus show as the choice for the display being edited.
     private func noteStation() {
-        guard let linePopup, let stationPopup, lineList.indices.contains(linePopup.indexOfSelectedItem),
+        guard let groupPopup, let stationPopup, groupList.indices.contains(groupPopup.indexOfSelectedItem),
               let station = stationPopup.titleOfSelectedItem else { return }
-        stationChoices[shownDisplay] = (lineList[linePopup.indexOfSelectedItem].id, station)
+        placeChoices[shownDisplay] = (groupList[groupPopup.indexOfSelectedItem].id, station)
+    }
+
+    /// Another sign has other stations and other settings: lay the sheet out again for it.
+    @objc private func signChanged() {
+        guard let signPopup, signIds.indices.contains(signPopup.indexOfSelectedItem) else { return }
+        fillSheet(sign: signIds[signPopup.indexOfSelectedItem])
     }
 
     @objc private func displayChanged() {
@@ -655,7 +761,7 @@ final class MetroSignView: ScreenSaverView {
         showStation(forDisplay: shownDisplay)
     }
 
-    @objc private func lineChanged() {
+    @objc private func groupChanged() {
         fillStations()
         noteStation()
     }
@@ -665,37 +771,25 @@ final class MetroSignView: ScreenSaverView {
     }
 
     @objc private func closeSheetSaving() {
-        if let defaults {
+        if let defaults, let api, let shared = placeChoices[0] {
+            // The shared station first, then each display's own, or nothing where it has none.
             let displays = max(1, NSScreen.screens.count)
-            if let shared = stationChoices[0] {
-                defaults.set(shared.line, forKey: "line")
-                defaults.set(shared.station, forKey: "station")
+            var places: [Any] = [["group": shared.group, "station": shared.station]]
+            for display in 1...displays {
+                if let own = placeChoices[display] { places.append(["group": own.group, "station": own.station]) } else { places.append(NSNull()) }
             }
-            for display in 1...max(displays, 8) {
-                // A display keeps its own station only if one was chosen for it and it differs from the shared one.
-                if let own = stationChoices[display], display <= displays, own.line != stationChoices[0]?.line || own.station != stationChoices[0]?.station {
-                    defaults.set(own.line, forKey: "line.\(display)")
-                    defaults.set(own.station, forKey: "station.\(display)")
-                } else {
-                    defaults.removeObject(forKey: "line.\(display)")
-                    defaults.removeObject(forKey: "station.\(display)")
-                }
+            var values: [String: String] = [:]
+            for (key, control, list) in optionControls {
+                let index = (control as? NSPopUpButton)?.indexOfSelectedItem ?? ((control as? NSButton)?.state == .on ? 1 : 0)
+                if list.indices.contains(index) { values[key] = list[index] }
             }
-            if let headwayPopup, Self.headways.indices.contains(headwayPopup.indexOfSelectedItem) {
-                defaults.set(Self.headways[headwayPopup.indexOfSelectedItem].seconds, forKey: "headway")
+            // The script decides what is kept under which name.
+            if let kept = api.invokeMethod("storing", withArguments: [shownSign, places, values])?.toDictionary() {
+                for (name, value) in kept["set"] as? [String: Any] ?? [:] { defaults.set(Self.text(value), forKey: name) }
+                for name in kept["remove"] as? [String] ?? [] { defaults.removeObject(forKey: name) }
+                defaults.synchronize()
             }
-            if let languagesPopup, Self.languageChoices.indices.contains(languagesPopup.indexOfSelectedItem) {
-                defaults.set(Self.languageChoices[languagesPopup.indexOfSelectedItem].value, forKey: "languages")
-            }
-            if let brightnessPopup, Self.brightnessLevels.indices.contains(brightnessPopup.indexOfSelectedItem) {
-                defaults.set(Self.brightnessLevels[brightnessPopup.indexOfSelectedItem], forKey: "brightness")
-            }
-            defaults.set(hoursCheck?.state != .off, forKey: "hours")
-            defaults.set(arrivalCheck?.state == .off ? "blank" : "message", forKey: "arrival")
-            defaults.set(carsCheck?.state != .off, forKey: "cars")
-            defaults.synchronize()
             configure()
-            leds.removeAll()
             needsDisplay = true
         }
         closeSheet()
@@ -754,12 +848,12 @@ final class MetroSignView: ScreenSaverView {
                    colors: stops.map { color($0.0, alpha: $0.1) } as CFArray, locations: stops.map { $0.2 })
     }
 
-    /// Fills a rectangle with a top-to-bottom gradient.
-    private static func fill(_ rect: CGRect, _ stops: [(Int, CGFloat, CGFloat)], _ ctx: CGContext) {
+    /// Fills a rectangle with a gradient, top to bottom, or left to right with `across`.
+    private static func fill(_ rect: CGRect, _ stops: [(Int, CGFloat, CGFloat)], _ ctx: CGContext, across: Bool = false) {
         guard let g = gradient(stops) else { return }
         ctx.saveGState()
         ctx.clip(to: rect)
-        ctx.drawLinearGradient(g, start: CGPoint(x: rect.minX, y: rect.minY), end: CGPoint(x: rect.minX, y: rect.maxY), options: [])
+        ctx.drawLinearGradient(g, start: CGPoint(x: rect.minX, y: rect.minY), end: across ? CGPoint(x: rect.maxX, y: rect.minY) : CGPoint(x: rect.minX, y: rect.maxY), options: [])
         ctx.restoreGState()
     }
 

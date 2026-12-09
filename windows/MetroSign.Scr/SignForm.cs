@@ -103,10 +103,10 @@ internal sealed class SignForm : Form
             try
             {
                 var logic = new SignLogic();
-                logic.Configure(SaverOptions.Read(Settings.Load(), _display), TestHooks.Countdown);
+                logic.Configure(Settings.Load(), _display, TestHooks.Countdown);
                 // A window too small for one pixel per LED (the preview box) is drawn larger and scaled down.
-                var factor = SignRenderer.Oversample(size.Width, size.Height);
-                var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette);
+                var factor = SignRenderer.Oversample(size.Width, size.Height, logic.Housing);
+                var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette, logic.Housing);
                 BeginInvoke(() => Start(logic, renderer));
             }
             catch (Exception error)

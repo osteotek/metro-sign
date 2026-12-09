@@ -14,11 +14,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { Framebuffer } from '../src/framebuffer.js';
-import { name, badge } from '../src/fonts/name.js';
-import { digits } from '../src/fonts/digits.js';
-import { BADGE_SIZE } from '../src/screens.js';
-import { BADGE_DARK, badgeCells } from '../src/favicon.js';
+import { Framebuffer } from '../src/core/framebuffer.js';
+import { name, badge } from '../src/signs/moscow-bkl/fonts/name.js';
+import { digits } from '../src/signs/moscow-bkl/fonts/digits.js';
+import { BADGE_SIZE } from '../src/signs/moscow-bkl/screens.js';
+import { BADGE_DARK } from '../src/favicon.js';
+import { badgeCells } from '../src/signs/moscow-bkl/badge.js';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'icons');
 const GRID = 80; // LEDs per side; the content stays inside the middle 80% so round masks do not clip it

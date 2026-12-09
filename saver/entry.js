@@ -1,95 +1,152 @@
-// The screen savers' side of the sign: everything a native host asks the shared code for.
+// The screen savers' side of the signs: everything a native host asks the shared code for.
 // Bundled into one script by tools/bundle.mjs and run in an embedded JavaScript engine
 // (JavaScriptCore on macOS, Jint on Windows), so no browser APIs.
+//
+// A host keeps its settings as names and text values and hands them over as they are; which
+// names mean what is decided here, so that both hosts agree:
+//
+//   sign                       which sign (see src/signs/index.js); absent: the Moscow one
+//   line, station              the station, for every display
+//   line.2, station.2          a station of its own for the second display, and so on
+//   headway, brightness, …     the sign's options, by key
+//
+// The Moscow sign's names stand as they are (they are what earlier versions stored); another
+// sign's carry its id in front: nyc.line, nyc.station, nyc.direction, …
 
-import { Framebuffer } from '../src/framebuffer.js';
-import { brightnessFrom, drawScreen, palette as paletteFor, PANEL, STRINGS } from '../src/screens.js';
-import { hoursFor } from '../src/service.js';
-import { TrainSim } from '../src/sim.js';
-import { fixedState, viewAt } from '../src/view.js';
-import { LINES } from '../src/stations.js';
-import { ledColor } from '../src/line-colors.js';
+import { Framebuffer } from '../src/core/framebuffer.js';
+import { optionsForDialog } from '../src/core/options.js';
+import { SIGNS, signById } from '../src/signs/index.js';
 
-const DEFAULT_LINE = '11';
-const DEFAULT_STATION = 'Народное Ополчение';
+const MAX_DISPLAYS = 8;
+const prefix = (sign) => (sign === SIGNS[0] ? '' : `${sign.id}.`);
 
-export const width = PANEL.width;
-export const height = PANEL.height;
-export const textColor = '#F2F6FF';
+let instance = null;
+let fb = null;
 
-const fb = new Framebuffer(PANEL.width, PANEL.height);
-let config = null;
-let sim = null;
-let fixed = null;
-
-/** Lines and their stations (Russian names), for the options sheet. */
-export function lines() {
-  return LINES.map((line) => ({ id: line.id, name: line.name, stations: line.stations.map(([ru]) => ru) }));
+/** The signs on offer: [{ id, name }]. */
+export function signs() {
+  return SIGNS.map((sign) => ({ id: sign.id, name: sign.name }));
 }
 
 /**
- * Chooses what the sign shows. Unknown lines or stations fall back to the default.
- * options: {
- *   line, station,
- *   headway: seconds between trains, or 'auto' (default) for the usual figure at each time of day,
- *   dwell: seconds at the platform (8),
- *   hours: false for trains round the clock; otherwise the sign follows the metro's first and
- *          last trains for the platform,
- *   brightness: of the lit LEDs, in percent (default 100),
- *   languages: 'ru,en' (default) | 'ru' | 'en',
- *   arrival: 'message' (default) | 'blank', as on the real sign,
- *   cars: true to show the car-load row,
- *   fixed: freezes the sign for testing: 'MM:SS', 'none' for the arrival screen, or 'closed'
- *          for the hours with no trains
- * }
- * Returns { line, station, color, palette }: what was chosen, and the colour of every palette
- * index in the frames ('' for index 0, off).
+ * Every name a host may have values stored under, so that it can fetch them without knowing
+ * what they mean.
  */
-export function configure(options = {}) {
-  let line = LINES.find((l) => l.id === options.line);
-  let station = line?.stations.find(([ru]) => ru === options.station);
-  if (!station) {
-    line = LINES.find((l) => l.id === DEFAULT_LINE);
-    station = line.stations.find(([ru]) => ru === DEFAULT_STATION);
+export function storedNames() {
+  const names = ['sign'];
+  for (const sign of SIGNS) {
+    const p = prefix(sign);
+    names.push(`${p}line`, `${p}station`, ...sign.options.map((option) => p + option.key));
+    for (let display = 1; display <= MAX_DISPLAYS; display++) names.push(`${p}line.${display}`, `${p}station.${display}`);
   }
-  config = {
-    names: { ru: station[0], en: station[1] },
-    line: line.id,
-    lineColor: ledColor(line),
-    languages: languagesFrom(options.languages),
-    period: 6,
-    timeZone: 'Europe/Moscow',
-    arrival: options.arrival === 'blank' ? 'blank' : 'message',
-    cars: options.cars === true || options.cars === 'true' || options.cars === 1,
-  };
-  const everyHour = options.hours === false || options.hours === 'false' || options.hours === 0;
-  sim = new TrainSim({
-    headway: Number(options.headway) > 0 ? Number(options.headway) : 'auto',
-    dwell: Number(options.dwell) || 8,
-    hours: everyHour ? null : hoursFor(LINES, line.id, station[0]),
-  });
-  const frozen = typeof options.fixed === 'string' && (options.fixed === 'none' || options.fixed === 'closed' || options.fixed.includes(':'));
-  fixed = frozen ? fixedState(options.fixed) : null;
-  const colors = paletteFor(textColor, config.lineColor, brightnessFrom(options.brightness)).map((c) => c ?? '');
-  return { line: config.line, station: config.names.ru, color: config.lineColor, palette: colors };
+  return names;
 }
 
-function languagesFrom(value) {
-  const list = String(value ?? '').split(',').map((s) => s.trim()).filter((s) => s in STRINGS);
-  return list.length ? list : ['ru', 'en'];
+/** What a sign's create() is given for a display (1, 2, …; 0: the shared station) out of the stored values. */
+function rawFor(sign, stored, display) {
+  const p = prefix(sign);
+  const raw = {};
+  for (const option of sign.options) {
+    if (stored[p + option.key] !== undefined) raw[option.key] = stored[p + option.key];
+  }
+  const own = display > 0 && stored[`${p}line.${display}`] !== undefined && stored[`${p}station.${display}`] !== undefined;
+  const line = own ? stored[`${p}line.${display}`] : stored[`${p}line`];
+  const station = own ? stored[`${p}station.${display}`] : stored[`${p}station`];
+  if (line !== undefined) raw.line = line;
+  if (station !== undefined) raw.station = station;
+  return raw;
+}
+
+/**
+ * Chooses what the sign shows on a display, from the host's stored values. Anything unknown
+ * falls back to the sign's default. fixed freezes the sign for testing: 'MM:SS', 'none' for a
+ * train at the platform, or 'closed' for the hours with no trains.
+ * Returns {
+ *   sign, line, station: what was chosen,
+ *   width, height: the LED matrix,
+ *   housing: the box around it, in LED pitches (see a sign's index.js),
+ *   palette: the colour of every palette index in the frames ('' for index 0, off)
+ * }
+ */
+export function configure(stored = {}, display = 1, fixed = '') {
+  const sign = signById(stored.sign);
+  const raw = rawFor(sign, stored, display);
+  if (fixed) raw.fixed = fixed;
+  instance = sign.create(raw);
+  fb = new Framebuffer(instance.panel.width, instance.panel.height);
+  return {
+    sign: sign.id,
+    line: instance.place.group,
+    station: instance.place.station,
+    width: instance.panel.width,
+    height: instance.panel.height,
+    housing: instance.housing,
+    palette: instance.palette.map((color) => color ?? ''),
+  };
 }
 
 /**
  * The LED matrix at time nowMs (epoch milliseconds).
- * date and time ('dd.MM.yyyy', 'HH:mm') are optional: a host whose engine has no time zone
- * support passes the Moscow date and time itself.
  * Returns { data, sliding }: data is a Uint8Array of width × height palette indices (0 off;
- * the rest as in configure()'s palette); sliding says the train strip is moving, so ask again soon.
+ * the rest as in configure()'s palette); sliding says something on the sign is moving, so ask
+ * again soon rather than next second.
  */
-export function frame(nowMs, date, time) {
-  if (!config) configure();
-  const shown = date && time ? { ...config, clock: { date, time } } : config;
-  const { view, sliding } = viewAt(nowMs, shown, fixed ?? sim.state(nowMs));
-  drawScreen(fb, view);
+export function frame(nowMs) {
+  if (!instance) configure();
+  const { sliding } = instance.frame(fb, nowMs);
   return { data: fb.data, sliding };
+}
+
+/**
+ * What a settings dialog shows for a sign (the stored one unless signId names another), given
+ * the stored values and how many displays there are:
+ * {
+ *   signs: [{ id, name }], sign: the one shown,
+ *   groupLabel: what its groups of stations are ('Line'),
+ *   groups: [{ id, title, stations: [name, …] }],
+ *   places: [{ group, station }, …]: the shared station first, then each display's own or null,
+ *   options: [{ key, kind: 'choice' | 'check', label, value, on, off, choices: [{ value, label }] }]
+ * }
+ */
+export function dialog(stored = {}, displays = 1, signId = stored.sign) {
+  const sign = signById(signId);
+  const p = prefix(sign);
+  const shared = sign.create(rawFor(sign, stored, 0));
+  const places = [shared.place];
+  for (let display = 1; display <= displays; display++) {
+    const line = stored[`${p}line.${display}`];
+    const station = stored[`${p}station.${display}`];
+    places.push(line !== undefined && station !== undefined ? { group: line, station } : null);
+  }
+  return {
+    signs: signs(),
+    sign: sign.id,
+    groupLabel: sign.groupLabel,
+    groups: sign.places().map((group) => ({ id: group.id, title: `${group.id} · ${group.name}`, stations: group.stations.map((s) => s.name) })),
+    places,
+    options: optionsForDialog(sign.options, shared.values),
+  };
+}
+
+/**
+ * What to keep after a dialog is accepted. places: as in dialog(), the shared station first;
+ * values: each option's value by key. Returns { set: { name: text }, remove: [name, …] }: a
+ * display keeps a station of its own only if it differs from the shared one.
+ */
+export function storing(signId, places, values) {
+  const sign = signById(signId);
+  const p = prefix(sign);
+  const set = { sign: sign.id, [`${p}line`]: places[0].group, [`${p}station`]: places[0].station };
+  for (const option of sign.options) {
+    if (values[option.key] !== undefined) set[p + option.key] = String(values[option.key]);
+  }
+  const remove = [];
+  for (let display = 1; display <= MAX_DISPLAYS; display++) {
+    const own = places[display];
+    if (own && (own.group !== places[0].group || own.station !== places[0].station)) {
+      set[`${p}line.${display}`] = own.group;
+      set[`${p}station.${display}`] = own.station;
+    } else remove.push(`${p}line.${display}`, `${p}station.${display}`);
+  }
+  return { set, remove };
 }

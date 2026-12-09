@@ -1,20 +1,19 @@
-import { Framebuffer } from './framebuffer.js';
-import { LedRenderer } from './led-renderer.js';
-import { ledPitch } from './layout.js';
-import { badgeIconURL } from './favicon.js';
-import { brightnessFrom, describe, drawScreen, palette, PANEL, STRINGS } from './screens.js';
-import { hoursFor } from './service.js';
-import { TrainSim } from './sim.js';
-import { LINES } from './stations.js';
-import { fixedState, viewAt } from './view.js';
+// The page: one sign from src/signs, drawn on a canvas inside a housing built from the sign's
+// own description, with a chooser for its stations and a panel for its settings.
 
-const TINTS = {
-  white: '#f2f6ff',
-  camera: '#d6b4ff', // the lilac cast phone cameras give the sign
+import { Framebuffer } from './core/framebuffer.js';
+import { LedRenderer } from './core/led-renderer.js';
+import { ledPitch } from './core/layout.js';
+import { badgeIconURL } from './favicon.js';
+import { SIGNS, signById } from './signs/index.js';
+
+// Live data is each sign's own business, and the page's alone: loaded only when asked for.
+const LIVE = {
+  moscow: () => import('./signs/moscow-bkl/live.js'),
+  nyc: () => import('./signs/nyc-irt/live.js'),
 };
 
-const STORAGE_KEY = 'metro-sign.station';
-const SETTINGS_KEY = 'metro-sign.settings';
+const SIGN_KEY = 'metro-sign.sign';
 
 function stored(key) {
   try {
@@ -24,128 +23,137 @@ function stored(key) {
   }
 }
 
-/** The station chosen last time, for launches without it in the address (a home-screen icon). */
-function storedStation() {
-  const saved = stored(STORAGE_KEY);
-  return saved && typeof saved.name === 'string' && typeof saved.line === 'string' ? saved : null;
+function keep(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage unavailable: the address still carries the choice
+  }
 }
 
-/** 'auto', a number of seconds, or null for anything else. */
-function headwayFrom(value) {
-  if (value === 'auto') return 'auto';
-  return Number(value) > 0 ? Number(value) : null;
+const q = new URLSearchParams(location.search);
+// The sign in the address wins; otherwise the one chosen last time; otherwise the Moscow one.
+const sign = signById(q.get('sign') ?? stored(SIGN_KEY) ?? undefined);
+// What the browser remembers is kept per sign; the Moscow sign's names are the ones it always had.
+const storageKey = (what) => (sign === SIGNS[0] ? `metro-sign.${what}` : `metro-sign.${sign.id}.${what}`);
+
+/** The station chosen last time, as address names and values. Older versions kept it differently. */
+function storedPlace() {
+  const saved = stored(storageKey('station'));
+  if (!saved || typeof saved !== 'object') return {};
+  if ('nameEn' in saved) return { name: saved.name, name_en: saved.nameEn, line: saved.line, color: String(saved.color ?? '').replace(/^#/, '') };
+  return saved;
 }
 
-function readConfig() {
-  const q = new URLSearchParams(location.search);
-  // A station in the address wins; otherwise the remembered one; otherwise Народное Ополчение.
-  const saved = q.has('name') ? null : storedStation();
-  // Settings made in the chooser: the address wins, then what was saved, then the defaults.
-  const settings = stored(SETTINGS_KEY) ?? {};
-  const num = (key, fallback) => {
-    const v = Number(q.get(key));
-    return q.has(key) && Number.isFinite(v) ? v : fallback;
-  };
-  const languages = (q.get('lang') ?? settings.lang ?? 'ru,en').split(',').map((s) => s.trim()).filter((s) => s in STRINGS);
-  const color = (q.get('color') ?? saved?.color ?? '2FB5D2').replace(/^#/, '');
-  return {
-    names: {
-      ru: q.get('name') ?? saved?.name ?? 'Народное Ополчение',
-      en: q.get('name_en') ?? q.get('name') ?? saved?.nameEn ?? saved?.name ?? 'Narodnoye Opolcheniye',
-    },
-    line: q.get('line') ?? saved?.line ?? '11',
-    lineColor: /^[0-9a-f]{6}$/i.test(color) ? `#${color}` : '#2FB5D2',
-    // Seconds between trains, or 'auto' for the usual figure at each time of day.
-    headway: headwayFrom(q.get('headway')) ?? headwayFrom(settings.headway) ?? 'auto',
-    // Follow the metro's first and last trains for this platform; off, trains run round the clock.
-    hours: q.has('hours') ? q.get('hours') !== '0' : settings.hours !== false,
-    brightness: brightnessFrom(q.get('brightness') ?? settings.brightness), // of the lit LEDs, 0–1
-    dwell: num('dwell', 8),
-    languages: languages.length ? languages : ['ru', 'en'],
-    period: Math.max(1, num('period', 6)),
-    timeZone: q.get('tz') ?? 'Europe/Moscow',
-    tint: TINTS[q.get('tint')] ?? TINTS.white,
-    seams: q.get('seams') === '1',
-    arrival: (q.get('arrival') ?? settings.arrival) === 'blank' ? 'blank' : 'message',
-    // The car-load row under the countdown, as on the sign's newer firmware.
-    // Live mode is car loads from the metro, so it shows the row unless told not to.
-    cars: q.has('cars') ? q.get('cars') !== '0' : settings.cars === true || q.get('live') === '1',
-    // Live arrivals through server.mjs; `platform` names the station the sign hangs at.
-    live: q.get('live') === '1',
-    awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
-    // Turn the sign a quarter turn to fill an upright phone: '1' always, '0' never, otherwise automatic.
-    rotate: q.get('rotate') === '1' ? true : q.get('rotate') === '0' ? false : null,
-    platform: q.get('platform'),
-    // Testing aids: ?fixed=01:34, ?fixed=none or ?fixed=closed freezes the sign's state, ?at=2023-03-04T17:06 the clock.
-    fixed: q.get('fixed'),
-    at: q.get('at'),
-  };
+/**
+ * Everything the sign is asked for, by address name: remembered settings, then the remembered
+ * station (unless the address names one), then the address itself.
+ */
+function readRaw() {
+  const raw = { ...(stored(storageKey('settings')) ?? {}) };
+  if (!q.has(sign.placeAnchor)) Object.assign(raw, storedPlace());
+  for (const [name, value] of q) raw[name] = value;
+  return raw;
 }
+
+const raw = readRaw();
+// The page's own switches, which no sign needs to know about.
+const page = {
+  seams: q.get('seams') === '1',
+  live: q.get('live') === '1',
+  awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
+  // Turn the sign a quarter turn to fill an upright phone: '1' always, '0' never, otherwise automatic.
+  rotate: q.get('rotate') === '1' ? true : q.get('rotate') === '0' ? false : null,
+  // Testing aid: ?at=2023-03-04T17:06 freezes the clock (a sign's ?fixed= freezes its trains).
+  at: q.get('at'),
+};
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-const config = readConfig();
-
-function signPalette() {
-  return palette(config.tint, config.lineColor, config.brightness);
-}
-
-/** The platform's first and last trains, or null when the sign is not to follow them. */
-function serviceHours() {
-  return config.hours ? hoursFor(LINES, config.line, config.names.ru, config.platform) : null;
-}
-const sign = document.getElementById('sign');
+const instance = sign.create(raw, new Set(q.keys()));
+const signEl = document.getElementById('sign');
 const scene = document.querySelector('.scene');
 const uprightTouchScreen = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
-const fb = new Framebuffer(PANEL.width, PANEL.height);
+const fb = new Framebuffer(instance.panel.width, instance.panel.height);
 const renderer = new LedRenderer(document.getElementById('leds'), document.getElementById('bloom'), {
-  cols: PANEL.width,
-  rows: PANEL.height,
-  palette: signPalette(),
-  seams: config.seams,
+  cols: instance.panel.width,
+  rows: instance.panel.height,
+  palette: instance.palette,
+  led: instance.housing.led,
+  seams: page.seams,
 });
-const sim = new TrainSim({ headway: config.headway, dwell: config.dwell, hours: serviceHours() });
-const frozenAt = config.at ? Date.parse(config.at) : NaN;
+const frozenAt = page.at ? Date.parse(page.at) : NaN;
 const pickerDialog = document.getElementById('picker');
 const feedStatus = document.getElementById('feed-status');
 
-// Live car loads. The feed only replaces the simulated loads of the coming train, so losing it is harmless.
-let feed = null;
-let feedCars = null; // how full the cars were on the train the metro's feed last reported for this platform
-let feedTarget = null;
-let feedProblem = null;
+/** Sizes the housing and builds its mount and reflections from the sign's description. */
+function buildHousing() {
+  const h = instance.housing;
+  const set = (name, value) => signEl.style.setProperty(name, String(value));
+  set('--hw', h.width);
+  set('--hh', h.height);
+  set('--turn', (h.width - h.height) / 2);
+  set('--front-x', h.front.x);
+  set('--front-y', h.front.y);
+  set('--front-w', h.front.width);
+  set('--front-h', h.front.height);
+  set('--front-r', h.front.radius);
+  set('--panel-x', h.panel.x - h.front.x);
+  set('--panel-y', h.panel.y - h.front.y);
+  set('--cols', instance.panel.width);
+  set('--rows', instance.panel.height);
 
-async function startFeed() {
-  feed?.stop();
-  feed = null;
-  feedTarget = null;
-  feedProblem = null;
-  feedCars = null;
-  if (!config.live || config.fixed) return;
-  const [{ LINES }, { LiveFeed, platformFor }] = await Promise.all([import('./stations.js'), import('./live.js')]);
-  feedTarget = platformFor(LINES, config.line, config.names.ru, config.platform);
-  if (!feedTarget) {
-    feedProblem = 'this station is not in the list for its line';
-    return;
-  }
-  feed = new LiveFeed({
-    target: feedTarget,
-    onCars: (cars) => {
-      feedCars = cars;
-      tick();
-    },
-  });
-  feed.start();
+  const back = document.getElementById('back');
+  back.hidden = !h.box;
+  if (h.box) for (const [name, value] of Object.entries({ x: h.box.x, y: h.box.y, w: h.box.width, h: h.box.height, r: h.box.radius })) set(`--box-${name}`, value);
+
+  const mounts = document.getElementById('mounts');
+  mounts.replaceChildren();
+  const mount = (kind, at, size) => {
+    const part = document.createElement('div');
+    part.className = `sign__mount--${kind}`;
+    part.style.setProperty('--at', String(at));
+    part.style.setProperty('--size', String(size));
+    mounts.append(part);
+  };
+  if (h.mount?.kind === 'arm') mount('arm', h.mount.y, h.mount.height);
+  if (h.mount?.kind === 'poles') for (const x of h.mount.x) mount('pole', x, h.mount.width);
+
+  document.getElementById('marks').hidden = h.marks !== 'pins';
+
+  const points = (list) => list.map(([x, y]) => `${x},${y}`).join(' ');
+  const r = h.reflection;
+  const svg = document.getElementById('reflection');
+  svg.setAttribute('viewBox', `0 0 ${h.front.width} ${h.front.height}`);
+  svg.innerHTML = r
+    ? `<defs>
+        <linearGradient id="ceiling" x1="0" y1="0" x2="0.25" y2="1">
+          <stop offset="0" stop-color="#fff" stop-opacity="0.11" /><stop offset="0.7" stop-color="#fff" stop-opacity="0.04" /><stop offset="1" stop-color="#fff" stop-opacity="0.015" />
+        </linearGradient>
+        <linearGradient id="glint" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#fff" stop-opacity="0" /><stop offset="0.5" stop-color="#fff" stop-opacity="0.16" /><stop offset="1" stop-color="#fff" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points="${points(r.ceiling)}" fill="url(#ceiling)" />
+      <path d="${r.seams.map(([x0, y0, x1, y1]) => `M${x0} ${y0} ${x1} ${y1}`).join(' ')}" stroke="#000" stroke-opacity="0.55" stroke-width="0.6" fill="none" />
+      <polygon points="${points(r.glint)}" fill="url(#glint)" opacity="0.35" />`
+    : '';
 }
 
-function feedStatusText() {
-  if (!config.live) return 'Симуляция · Simulated (open with ?live=1 for car loads from the metro)';
-  if (config.fixed) return 'Симуляция · Simulated arrivals (the countdown is frozen)';
-  if (!feed) return `Симуляция · Simulated (${feedProblem ?? 'starting'})`;
-  const where = `${feedTarget.station} → ${feedTarget.towards}`;
-  if (feed.status === 'live' && feed.note) return `Симуляция: в данных метро нет поезда · Simulating: ${feed.note} (${where})`;
-  if (feed.status === 'live') return `Загруженность вагонов из данных метро, время — симуляция · Car loads from the metro, times simulated (${where})`;
-  return `Нет данных метро, идёт симуляция · No metro data, simulating (${where}: ${feed.error ?? 'no recent answer'})`;
+// Live data. It only ever replaces part of what is simulated, so losing it is harmless.
+let live = null;
+
+async function startLive() {
+  live?.stop();
+  live = null;
+  if (!page.live || instance.frozen || !LIVE[sign.id]) return;
+  const { startLive: start } = await LIVE[sign.id]();
+  live = start(instance, tick);
+}
+
+function statusText() {
+  if (!page.live) return `Симуляция · Simulated ${sign.liveHint ?? ''}`.trim();
+  if (instance.frozen) return 'Симуляция · Simulated (the sign is frozen)';
+  return live ? live.text() : 'Симуляция · Simulated (starting)';
 }
 
 function layout() {
@@ -157,27 +165,25 @@ function layout() {
   const height = scene.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
   // Held upright, a touch screen is the wrong shape for the sign: lay the sign on its side so it
   // fills the screen, and the reader turns the device instead.
-  const rotated = config.rotate ?? uprightTouchScreen.matches;
-  const pitch = ledPitch(width, height, dpr, rotated);
-  sign.style.setProperty('--u', `${pitch / dpr}px`);
-  sign.classList.toggle('sign--rotated', rotated);
-  sign.classList.toggle('sign--small', pitch / dpr < 4); // styles.css strengthens the glow there
+  const rotated = page.rotate ?? uprightTouchScreen.matches;
+  const pitch = ledPitch(width, height, dpr, rotated, instance.housing);
+  signEl.style.setProperty('--u', `${pitch / dpr}px`);
+  signEl.classList.toggle('sign--rotated', rotated);
+  signEl.classList.toggle('sign--small', pitch / dpr < 4); // styles.css strengthens the glow there
   renderer.resize(pitch);
   render();
 }
 
-/** Draws the current screen; returns true while the train strip is mid-slide. */
+/** Draws the current screen; returns true while something on it is moving. */
 function render() {
   const now = Number.isNaN(frozenAt) ? Date.now() : frozenAt;
-  const state = config.fixed ? fixedState(config.fixed) : sim.state(now);
-  if (feedCars && state.remaining != null) state.cars = feedCars; // real loads, when the metro's feed has them
-  const { view, sliding } = viewAt(now, config, state, reducedMotion.matches);
-  drawScreen(fb, view);
+  const { sliding, text, lang } = instance.frame(fb, now, reducedMotion.matches);
   renderer.draw(fb);
-  document.documentElement.lang = view.lang;
-  document.documentElement.dataset.feed = feed ? feed.status : 'simulation';
-  sign.setAttribute('aria-label', describe(view));
-  if (pickerDialog.open) feedStatus.textContent = feedStatusText();
+  document.documentElement.lang = lang;
+  document.documentElement.dataset.sign = sign.id;
+  document.documentElement.dataset.feed = live ? live.status : 'simulation';
+  signEl.setAttribute('aria-label', text);
+  if (pickerDialog.open) feedStatus.textContent = statusText();
   return sliding;
 }
 
@@ -186,8 +192,8 @@ let timer = 0;
 function tick() {
   clearTimeout(timer);
   const sliding = render();
-  // Normally wake just after the next whole second, so ticks and the language cut land on
-  // second boundaries; while the train strip is moving, redraw at about 30 frames a second.
+  // Normally wake just after the next whole second, so ticks land on second boundaries; while
+  // something is moving, redraw at about 30 frames a second.
   timer = setTimeout(tick, sliding ? 33 : 1000 - (Date.now() % 1000) + 4);
 }
 
@@ -200,7 +206,7 @@ uprightTouchScreen.addEventListener('change', layout);
 let wakeLock = null;
 
 async function stayAwake() {
-  if (!config.awake || !navigator.wakeLock || document.hidden || (wakeLock && !wakeLock.released)) return;
+  if (!page.awake || !navigator.wakeLock || document.hidden || (wakeLock && !wakeLock.released)) return;
   try {
     wakeLock = await navigator.wakeLock.request('screen');
   } catch {
@@ -230,7 +236,7 @@ function showHint(text) {
   hintTimer = setTimeout(() => (hint.hidden = true), 8000);
 }
 
-sign.addEventListener('click', () => {
+signEl.addEventListener('click', () => {
   if (!hint.hidden) {
     clearTimeout(hintTimer);
     hint.hidden = true;
@@ -259,120 +265,137 @@ sign.addEventListener('click', () => {
   }
 });
 
-// The hidden button over the pictograms opens the station chooser (loaded on first use).
+// The hidden button at the sign's lower edge opens the station chooser (loaded on first use).
 let picker = null;
 
-/**
- * The tab shows the station, in the sign's first language so it does not flip with the screen,
- * and its icon is the line badge as the sign draws it.
- */
+/** The tab shows the station, and its icon is the sign's own badge for it. */
 function updateTitle() {
-  document.title = config.names[config.languages[0]] ?? config.names.ru;
-  document.getElementById('favicon').href = badgeIconURL(config.line, config.lineColor);
+  document.title = instance.title;
+  const { cells, color } = instance.badge;
+  document.getElementById('favicon').href = badgeIconURL(cells, color);
 }
 
-function applyStation({ name, nameEn, line, color }) {
-  config.names = { ru: name, en: nameEn };
-  config.line = line;
-  config.lineColor = color;
-  config.platform = null; // it named a neighbour of the previous station
-  updateTitle();
-  renderer.setPalette(signPalette());
-  sim.setHours(serviceHours());
-  render();
-  startFeed();
-  // Keep the choice in the address so a reload or a bookmark comes back to it.
+/** Writes names and values into the address; a null value takes the name out. */
+function toAddress(entries) {
   const url = new URL(location.href);
-  url.searchParams.set('name', name);
-  url.searchParams.set('name_en', nameEn);
-  url.searchParams.set('line', line);
-  url.searchParams.set('color', color.slice(1));
-  url.searchParams.delete('platform');
+  for (const [name, value] of Object.entries(entries)) {
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
   history.replaceState(null, '', url);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ name, nameEn, line, color }));
-  } catch {
-    // storage unavailable: the address still carries the choice
+  return url;
+}
+
+/** A change that alters the sign's size cannot be made in place: load the page again with it. */
+function reloadIfResized(url) {
+  if (instance.panel.width === fb.width && instance.panel.height === fb.height) return false;
+  location.replace(url);
+  return true;
+}
+
+function applyStation({ group, station }) {
+  const chosen = sign.pick(group, station);
+  if (!chosen) return;
+  for (const [name, value] of Object.entries(chosen)) {
+    if (value === null) delete raw[name];
+    else raw[name] = value;
+  }
+  instance.apply(raw);
+  // Keep the choice in the address, so a reload or a bookmark comes back to it, and in the browser.
+  const url = toAddress(chosen);
+  keep(storageKey('station'), Object.fromEntries(Object.entries(chosen).filter(([, value]) => value !== null)));
+  if (reloadIfResized(url)) return;
+  updateTitle();
+  renderer.setPalette(instance.palette);
+  render();
+  startLive();
+}
+
+// Settings in the chooser, built from the sign's own list: applied at once, and kept in the
+// address and the browser like the station.
+const optionsEl = document.getElementById('options');
+const controls = new Map(); // option → its <select> or checkbox
+const nameOf = (option) => option.param ?? option.key;
+
+function buildSettings() {
+  const signSelect = document.getElementById('set-sign');
+  for (const each of SIGNS) signSelect.add(new Option(each.nameRu ? `${each.nameRu} · ${each.name}` : each.name, each.id));
+  signSelect.value = sign.id;
+  signSelect.addEventListener('change', () => {
+    // Another sign is another page: its own station, settings and size.
+    keep(SIGN_KEY, signSelect.value);
+    location.assign(`?sign=${signSelect.value}`);
+  });
+  for (const option of sign.options) {
+    const label = document.createElement('label');
+    const caption = document.createElement('span');
+    caption.textContent = option.labelRu ? `${option.labelRu} · ${option.label}` : option.label;
+    let control;
+    if (option.kind === 'check') {
+      label.className = 'picker__check';
+      control = document.createElement('input');
+      control.type = 'checkbox';
+      label.append(control, caption);
+    } else {
+      control = document.createElement('select');
+      for (const [value, text, textRu] of option.choices) control.add(new Option(textRu ?? text, value));
+      label.append(caption, control);
+    }
+    control.id = `set-${nameOf(option)}`;
+    control.addEventListener('change', applySettings);
+    controls.set(option, control);
+    optionsEl.append(label);
   }
 }
 
-// Settings in the chooser: applied at once, and kept in the address and the browser like the station.
-const settingControls = {
-  headway: document.getElementById('set-headway'),
-  lang: document.getElementById('set-lang'),
-  arrival: document.getElementById('set-arrival'),
-  cars: document.getElementById('set-cars'),
-  hours: document.getElementById('set-hours'),
-  brightness: document.getElementById('set-brightness'),
-};
-
 function showSettings() {
-  const { headway, lang, arrival, cars, hours, brightness } = settingControls;
-  // A value set in the address that is not in a list is added to it.
-  const offer = (select, value, label) => {
-    if (![...select.options].some((o) => o.value === value)) select.add(new Option(label, value));
-    select.value = value;
-  };
-  offer(headway, String(config.headway), `${config.headway} с`);
-  offer(brightness, String(Math.round(config.brightness * 100)), `${Math.round(config.brightness * 100)}%`);
-  hours.checked = config.hours;
-  lang.value = config.languages.join(',');
-  if (lang.selectedIndex < 0) lang.value = 'ru,en';
-  arrival.checked = config.arrival === 'message';
-  cars.checked = config.cars;
+  for (const [option, control] of controls) {
+    const value = instance.values[option.key];
+    if (option.kind === 'check') control.checked = value === (option.on ?? '1');
+    else {
+      // A value set in the address that is not in the list is added to it.
+      if (![...control.options].some((o) => o.value === value)) control.add(new Option(value, value));
+      control.value = value;
+    }
+  }
 }
 
 function applySettings() {
-  const { headway, lang, arrival, cars, hours, brightness } = settingControls;
-  config.headway = headwayFrom(headway.value) ?? 'auto';
-  config.languages = lang.value.split(',');
-  config.arrival = arrival.checked ? 'message' : 'blank';
-  config.cars = cars.checked;
-  if (config.hours !== hours.checked) {
-    config.hours = hours.checked;
-    sim.setHours(serviceHours());
+  const saved = {};
+  for (const [option, control] of controls) {
+    const value = option.kind === 'check' ? (control.checked ? (option.on ?? '1') : (option.off ?? '0')) : control.value;
+    raw[nameOf(option)] = value;
+    if (option.param) delete raw[option.key];
+    saved[nameOf(option)] = value;
   }
-  if (brightnessFrom(brightness.value) !== config.brightness) {
-    config.brightness = brightnessFrom(brightness.value);
-    renderer.setPalette(signPalette());
-  }
-  sim.setHeadway(config.headway, Date.now());
-  updateTitle(); // the title follows the first language
+  instance.apply(raw);
+  const url = toAddress(saved);
+  keep(storageKey('settings'), saved);
+  if (reloadIfResized(url)) return;
+  renderer.setPalette(instance.palette);
+  updateTitle(); // the title can follow a setting (the Moscow sign's first language)
   tick();
-  const saved = { headway: config.headway, lang: lang.value, arrival: config.arrival, cars: config.cars, hours: config.hours, brightness: Math.round(config.brightness * 100) };
-  const url = new URL(location.href);
-  url.searchParams.set('headway', String(saved.headway));
-  url.searchParams.set('lang', saved.lang);
-  url.searchParams.set('arrival', saved.arrival);
-  url.searchParams.set('cars', saved.cars ? '1' : '0');
-  url.searchParams.set('hours', saved.hours ? '1' : '0');
-  url.searchParams.set('brightness', String(saved.brightness));
-  history.replaceState(null, '', url);
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(saved));
-  } catch {
-    // storage unavailable: the address still carries the settings
-  }
+  startLive(); // a setting can change which platform the sign is for
 }
-
-for (const control of Object.values(settingControls)) control.addEventListener('change', applySettings);
 
 document.getElementById('station-button').addEventListener('click', async (event) => {
   event.stopPropagation(); // not a click on the sign: leave full screen as it is
   if (!picker) {
     const { createPicker } = await import('./picker.js');
-    picker = createPicker(pickerDialog, applyStation);
+    picker = createPicker(pickerDialog, sign.places(), applyStation);
   }
-  feedStatus.textContent = feedStatusText();
+  feedStatus.textContent = statusText();
   showSettings();
-  picker.open({ name: config.names.ru, line: config.line });
+  picker.open(instance.place);
 });
 
 // Offline support: sw.js keeps a copy of the page's files (browsers only allow it on https and localhost).
 navigator.serviceWorker?.register('sw.js').catch(() => {});
 
+buildHousing();
+buildSettings();
 updateTitle();
 layout();
 tick();
-startFeed();
+startLive();
 stayAwake();

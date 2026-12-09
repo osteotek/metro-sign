@@ -8,9 +8,9 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 
 import { createApp, feedNumbers, nameKey, pickTrain, resolveStations } from '../server.mjs';
-import { platformFor } from '../src/live.js';
-import { LINES } from '../src/stations.js';
-import { describe } from '../src/screens.js';
+import { platformFor } from '../src/signs/moscow-bkl/live.js';
+import { LINES } from '../src/signs/moscow-bkl/stations.js';
+import { describe } from '../src/signs/moscow-bkl/screens.js';
 
 const SCHEMA = {
   lines: [

@@ -5,13 +5,15 @@ export class LedRenderer {
    * canvas: main canvas; bloom: a second canvas stacked on it (CSS blurs and screen-blends it);
    * palette: CSS colours by palette index (index 0 is ignored: off).
    */
-  constructor(canvas, bloom, { cols, rows, palette, seams = false }) {
+  /** led: the dots' look, from the sign's housing: { gap, corner, unlit, unlitAlpha, back, module }. */
+  constructor(canvas, bloom, { cols, rows, palette, led, seams = false }) {
     this.canvas = canvas;
     this.bloom = bloom;
     this.cols = cols;
     this.rows = rows;
     this.palette = palette;
     this.seams = seams;
+    this.led = led;
     this.pitch = 0;
     this.last = null;
   }
@@ -47,11 +49,11 @@ export class LedRenderer {
       g.fillRect(0, 0, p, p);
       return c;
     }
-    const gap = Math.max(1, Math.round(p * 0.2));
+    const gap = Math.max(1, Math.round(p * this.led.gap));
     const size = p - gap;
     const off = Math.floor(gap / 2);
     g.beginPath();
-    g.roundRect(off, off, size, size, size * 0.28);
+    g.roundRect(off, off, size, size, size * this.led.corner);
     g.fill();
     if (p >= 6 && alpha === 1) {
       // A brighter core, as a lit LED die looks through its lens.
@@ -76,17 +78,18 @@ export class LedRenderer {
     bg.width = cols * p;
     bg.height = rows * p;
     const g = bg.getContext('2d');
-    g.fillStyle = '#040405';
+    g.fillStyle = this.led.back;
     g.fillRect(0, 0, bg.width, bg.height);
     if (p >= 3) {
-      const unlit = this.dot('#111216', 0.35);
+      const unlit = this.dot(this.led.unlit, this.led.unlitAlpha);
       for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) g.drawImage(unlit, x * p, y * p);
     }
     if (this.seams && p >= 3) {
-      // LED modules are 64 × 32; their joints show as faint lines on the real sign.
+      // The joints between LED modules show as faint lines on the real sign.
+      const [mw, mh] = this.led.module;
       g.fillStyle = 'rgba(0,0,0,0.55)';
-      for (let x = 64; x < cols; x += 64) g.fillRect(x * p - 1, 0, 1, bg.height);
-      for (let y = 32; y < rows; y += 32) g.fillRect(0, y * p - 1, bg.width, 1);
+      for (let x = mw; x < cols; x += mw) g.fillRect(x * p - 1, 0, 1, bg.height);
+      for (let y = mh; y < rows; y += mh) g.fillRect(0, y * p - 1, bg.width, 1);
     }
     this.background = bg;
   }
@@ -111,9 +114,10 @@ export class LedRenderer {
       }
     }
     if (this.seams && p >= 3) {
+      const [mw, mh] = this.led.module;
       g.fillStyle = 'rgba(0,0,0,0.35)';
-      for (let x = 64; x < cols; x += 64) g.fillRect(x * p - 1, 0, 1, rows * p);
-      for (let y = 32; y < rows; y += 32) g.fillRect(0, y * p - 1, cols * p, 1);
+      for (let x = mw; x < cols; x += mw) g.fillRect(x * p - 1, 0, 1, rows * p);
+      for (let y = mh; y < rows; y += mh) g.fillRect(0, y * p - 1, cols * p, 1);
     }
   }
 }

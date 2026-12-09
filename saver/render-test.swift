@@ -4,8 +4,8 @@
 //   saver/build.sh builds it as saver/build/render-test (it also draws the saver's thumbnail)
 //   saver/build/render-test saver/build/MetroSign.saver OUT.png [WIDTH HEIGHT SCALE [FIXED [NOW_MS]]]
 //
-// FIXED freezes the countdown ("02:48", or "none" for the arrival screen; "run" leaves it
-// running); NOW_MS the clock.
+// FIXED freezes the sign ("02:48", "none" for a train at the platform, "closed" for the hours
+// with no trains; "run" leaves it running); NOW_MS the clock.
 //
 // With the environment variable SOAK=N it then steps the clock through N thirtieths of a
 // second, as the screen saver host would, and reports what the view did.
@@ -57,10 +57,10 @@ typealias Writer = @convention(c) (AnyObject, Selector, NSString, NSNumber) -> B
 let write = unsafeBitCast(view.method(for: selector), to: Writer.self)
 let ok = write(view, selector, args[2] as NSString, NSNumber(value: scale))
 print(ok ? "wrote \(args[2]) (\(Int(width * scale)) × \(Int(height * scale)) px) in \(Int(Date().timeIntervalSince(started) * 1000)) ms" : "rendering failed")
-// The options sheet: built, with a line menu and a station menu.
+// The options sheet: built, with its menus (sign, display, line, station, the sign's settings) and checkboxes.
 if let sheet = view.configureSheet, let content = sheet.contentView {
     let menus = content.subviews.compactMap { $0 as? NSPopUpButton }
-    let boxes = content.subviews.compactMap { $0 as? NSButton }.filter { $0.title.hasPrefix("Show") || $0.title.hasPrefix("Follow") }
+    let boxes = content.subviews.compactMap { $0 as? NSButton }.filter { !($0 is NSPopUpButton) && $0.title != "OK" && $0.title != "Cancel" }
     print("options sheet: \(menus.map { "\($0.numberOfItems): \($0.titleOfSelectedItem ?? "")" }.joined(separator: " | ")) | checkboxes \(boxes.map { $0.state == .on ? "on" : "off" }.joined(separator: ","))")
 }
 

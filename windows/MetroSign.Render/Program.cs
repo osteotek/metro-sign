@@ -1,14 +1,14 @@
-// Renders the sign to PNG files with the same logic and renderer the Windows screen saver uses,
+// Renders a sign to PNG files with the same logic and renderer the Windows screen saver uses,
 // so both can be checked on any machine.
 //
 //   dotnet run --project windows/MetroSign.Render -c Release -- OUT.png [WIDTH HEIGHT [FIXED [TIME]]]
 //
-// FIXED freezes the sign ("02:48", "none" for the arrival screen, "closed" for the hours with no
-// trains, "run" to leave it running);
+// FIXED freezes the sign ("02:48", "none" for a train at the platform, "closed" for the hours
+// with no trains, "run" to leave it running);
 // TIME is the moment shown, e.g. 2026-12-03T19:11:42Z. With SOAK=N in the environment it then
 // steps N thirtieths of a second and reports timings. SETTINGS holds stored settings as
-// "Name=value;Name=value" (the names the saver keeps in the registry) and DISPLAY the display
-// number to render for.
+// "Name=value;Name=value" (the names the saver keeps in the registry, e.g. "Sign=nyc;Nyc.station=South Ferry")
+// and DISPLAY the display number to render for.
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -34,19 +34,36 @@ var stored = (Environment.GetEnvironmentVariable("SETTINGS") ?? "")
     .Where(pair => pair.Length == 2)
     .ToDictionary(pair => pair[0].Trim(), pair => pair[1].Trim());
 var display = int.TryParse(Environment.GetEnvironmentVariable("DISPLAY"), out var number) ? number : 1;
-var options = SaverOptions.Read(stored, display);
-logic.Configure(options, fixedCountdown);
+logic.Configure(stored, display, fixedCountdown);
 clock.Restart();
-var renderer = new SignRenderer(width, height, logic.Width, logic.Height, logic.Palette);
+var renderer = new SignRenderer(width, height, logic.Width, logic.Height, logic.Palette, logic.Housing);
 var housingMs = clock.ElapsedMilliseconds;
 var leds = new byte[logic.Width * logic.Height];
 logic.Frame(now, leds);
 clock.Restart();
 var dirty = renderer.Update(leds);
-Console.WriteLine($"{width} × {height}: logic {logicMs} ms, housing {housingMs} ms, first frame {clock.ElapsedMilliseconds} ms, changed area {dirty.Width} × {dirty.Height}; {logic.Line} {logic.Station}; {logic.Palette.Count} colours");
-// Settings survive being stored and read back, for the shared station and a display's own.
-var again = SaverOptions.Read(options.Write(new Dictionary<int, (string, string)> { [display] = (logic.Line, logic.Station), [display + 1] = ("1", "Сокольники") }), display);
-if (again != options with { Line = options.Line ?? again.Line, Station = options.Station ?? again.Station }) throw new InvalidOperationException($"settings changed when stored and read back: {options} → {again}");
+Console.WriteLine($"{width} × {height}: logic {logicMs} ms, housing {housingMs} ms, first frame {clock.ElapsedMilliseconds} ms, changed area {dirty.Width} × {dirty.Height}; {logic.Sign} {logic.Line} {logic.Station}; {logic.Width} × {logic.Height} LEDs; {logic.Palette.Count} colours");
+// A settings dialog's choices survive being stored and read back: the shared station, a
+// display's own, and every option as the dialog shows it.
+using (var shown = logic.Dialog(stored, 2))
+{
+    var sign = shown.RootElement.GetProperty("sign").GetString()!;
+    var groups = shown.RootElement.GetProperty("groups");
+    var other = groups[0].GetProperty("stations")[1].GetString()!;
+    var places = new List<(string, string)?> { (logic.Line, logic.Station), null, (groups[0].GetProperty("id").GetString()!, other) };
+    var values = shown.RootElement.GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("key").GetString()!, o => o.GetProperty("value").GetString()!);
+    var (set, remove) = logic.Storing(sign, places, values);
+    if (remove.Any(set.ContainsKey)) throw new InvalidOperationException("a name is both stored and forgotten");
+    var (line, station) = (logic.Line, logic.Station);
+    logic.Configure(set, 2);
+    if (logic.Station != other) throw new InvalidOperationException($"display 2 shows {logic.Station}, not its own {other}");
+    logic.Configure(set, 1, fixedCountdown);
+    if (logic.Sign != sign || logic.Line != line || logic.Station != station) throw new InvalidOperationException($"settings changed when stored and read back: {sign} {line} {station} → {logic.Sign} {logic.Line} {logic.Station}");
+    using var again = logic.Dialog(set, 2);
+    var back = again.RootElement.GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("key").GetString()!, o => o.GetProperty("value").GetString()!);
+    if (!values.OrderBy(v => v.Key).SequenceEqual(back.OrderBy(v => v.Key))) throw new InvalidOperationException("options changed when stored and read back");
+    logic.Configure(stored, display, fixedCountdown);
+}
 WritePng(args[0], renderer.Pixels, renderer.Width, renderer.Height);
 
 if (int.TryParse(Environment.GetEnvironmentVariable("SOAK"), out var steps) && steps > 0)

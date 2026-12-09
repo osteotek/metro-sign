@@ -1,0 +1,61 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace MetroSign;
+
+/// <summary>
+/// The box around a sign's LED matrix, in LED pitches, as the sign's own module describes it
+/// (src/signs/*/index.js). The renderer draws whatever it says; nothing here belongs to one sign.
+/// </summary>
+public sealed class Housing
+{
+    public float Width = 284, Height = 134;                       // the whole footprint, for fitting it to the screen
+    public float PanelX = 14, PanelY = 13;                        // the LED matrix
+    public float FrontX, FrontY, FrontW = 284, FrontH = 124, Radius = 21;   // the glass front
+    public (float X, float Y, float W, float H, float Radius)? Box;         // the steel box behind it
+    public (float Y, float Height)? Arm;                          // a bracket arm to the wall on the left
+    public (float[] X, float Width)? Poles;                       // poles up to the ceiling
+    public bool Pins;                                             // the two pictograms under the screen
+    public (float X, float Y)[] Ceiling = [], Glint = [];         // reflections, from the front's corner
+    public (float X0, float Y0, float X1, float Y1)[] Seams = [];
+    public float Gap = 0.2f, Corner = 0.28f, UnlitAlpha = 0.35f;  // the LED dots
+    public int Unlit = 0x111216, Back = 0x040405;
+
+    public static Housing Parse(JsonElement e)
+    {
+        static float N(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : 0;
+        static JsonElement? Object(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v : null;
+        static IEnumerable<float[]> Rows(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
+                ? v.EnumerateArray().Select(row => row.EnumerateArray().Select(n => n.GetSingle()).ToArray())
+                : [];
+        static int Hex(JsonElement e, string name, int fallback) =>
+            e.TryGetProperty(name, out var v) && v.GetString() is { Length: 7 } text
+            && int.TryParse(text.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb) ? rgb : fallback;
+
+        var h = new Housing { Width = N(e, "width"), Height = N(e, "height") };
+        if (Object(e, "panel") is { } panel) (h.PanelX, h.PanelY) = (N(panel, "x"), N(panel, "y"));
+        if (Object(e, "front") is { } front) (h.FrontX, h.FrontY, h.FrontW, h.FrontH, h.Radius) = (N(front, "x"), N(front, "y"), N(front, "width"), N(front, "height"), N(front, "radius"));
+        if (Object(e, "box") is { } box) h.Box = (N(box, "x"), N(box, "y"), N(box, "width"), N(box, "height"), N(box, "radius"));
+        if (Object(e, "mount") is { } mount)
+        {
+            var kind = mount.TryGetProperty("kind", out var k) ? k.GetString() : null;
+            if (kind == "arm") h.Arm = (N(mount, "y"), N(mount, "height"));
+            if (kind == "poles") h.Poles = (mount.GetProperty("x").EnumerateArray().Select(x => x.GetSingle()).ToArray(), N(mount, "width"));
+        }
+        h.Pins = e.TryGetProperty("marks", out var marks) && marks.ValueKind == JsonValueKind.String && marks.GetString() == "pins";
+        if (Object(e, "reflection") is { } reflection)
+        {
+            h.Ceiling = Rows(reflection, "ceiling").Where(p => p.Length >= 2).Select(p => (p[0], p[1])).ToArray();
+            h.Glint = Rows(reflection, "glint").Where(p => p.Length >= 2).Select(p => (p[0], p[1])).ToArray();
+            h.Seams = Rows(reflection, "seams").Where(p => p.Length >= 4).Select(p => (p[0], p[1], p[2], p[3])).ToArray();
+        }
+        if (Object(e, "led") is { } led)
+        {
+            (h.Gap, h.Corner, h.UnlitAlpha) = (N(led, "gap"), N(led, "corner"), N(led, "unlitAlpha"));
+            h.Unlit = Hex(led, "unlit", h.Unlit);
+            h.Back = Hex(led, "back", h.Back);
+        }
+        return h;
+    }
+}

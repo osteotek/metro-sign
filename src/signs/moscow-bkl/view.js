@@ -1,5 +1,5 @@
-// What the sign shows at one instant. No browser APIs here: the page and the macOS screen
-// saver both build their screens through this.
+// What the sign shows at one instant. No browser APIs here: the page and the screen savers
+// all build their screens through this.
 
 import { TRAIN_TRAVEL } from './screens.js';
 import { languageAt, clockAt } from './sim.js';

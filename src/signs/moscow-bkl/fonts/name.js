@@ -9,7 +9,7 @@
 // (the pen adds one LED right and down). Lowercase x-height starts at y = 4, descenders reach
 // y = 16, accents sit at negative y. Points are "x,y" separated by spaces, strokes by ';'.
 
-import { Font } from './font.js';
+import { Font } from '../../../core/font.js';
 
 const CAP = 14;
 const ASCENT = 4;

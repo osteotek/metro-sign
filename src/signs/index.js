@@ -1,0 +1,30 @@
+// The signs this project can show. The page and both screen savers work only with this list
+// and with what each module in it provides:
+//
+//   id, name            'moscow', 'Moscow Metro: Big Circle Line'
+//   options             the sign's settings, as data (see core/options.js)
+//   places()            what its chooser lists: [{ id, name, alt?, color, stations: [{ name, alt? }] }]
+//   pick(group, name)   what choosing a station sets: address names and their values
+//   placeParams         those names; placeAnchor is the one that says a station was given
+//   defaultPlace        { group, station }
+//   create(raw)         a sign showing what `raw` asks for (a station and option values, as
+//                       text, by option key or address name), with:
+//       panel               { width, height } of its LED matrix
+//       housing             the box around it, as data in LED pitches (each host draws it)
+//       palette             the colour of every index in its frames
+//       values, place       the settings and station in force
+//       title, badge        for a window title and an icon
+//       apply(raw)          change settings without starting the trains afresh
+//       frame(fb, nowMs)    draw the screen for that moment → { sliding, text, lang }
+//
+// Adding a city is adding a folder here and a line below.
+
+import { moscow } from './moscow-bkl/index.js';
+import { nyc } from './nyc-irt/index.js';
+
+export const SIGNS = [moscow, nyc];
+
+/** The sign with that id, or the first one (Moscow). */
+export function signById(id) {
+  return SIGNS.find((sign) => sign.id === id) ?? SIGNS[0];
+}

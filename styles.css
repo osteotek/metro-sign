@@ -1,4 +1,7 @@
-/* All housing sizes are in LED pitches: --u is one pitch in CSS pixels, set by main.js. */
+/*
+ * All housing sizes are in LED pitches: --u is one pitch in CSS pixels. main.js sets it, and the
+ * housing's own measures (--hw, --front-w, … from the sign's module) as plain numbers.
+ */
 
 * {
   box-sizing: border-box;
@@ -39,8 +42,8 @@ body {
   /* Zero until main.js has measured the viewport, so the sign never forces the page wider. */
   --u: 0px;
   position: relative;
-  width: calc(284 * var(--u));
-  height: calc(134 * var(--u));
+  width: calc(var(--hw) * var(--u));
+  height: calc(var(--hh) * var(--u));
   cursor: pointer;
 }
 
@@ -51,36 +54,48 @@ body {
  */
 .sign--rotated {
   transform: rotate(90deg);
-  margin: calc(75 * var(--u)) calc(-75 * var(--u));
+  margin: calc(var(--turn) * var(--u)) calc(-1 * var(--turn) * var(--u)); /* --turn: half the difference of its sides */
 }
 
 /* The steel box behind the glass; its lower edge shows under the front. */
 .sign__back {
   position: absolute;
-  left: calc(9 * var(--u));
-  right: calc(9 * var(--u));
-  top: calc(30 * var(--u));
-  bottom: 0;
-  border-radius: calc(5 * var(--u));
+  left: calc(var(--box-x) * var(--u));
+  top: calc(var(--box-y) * var(--u));
+  width: calc(var(--box-w) * var(--u));
+  height: calc(var(--box-h) * var(--u));
+  border-radius: calc(var(--box-r) * var(--u));
   background: linear-gradient(#17181a 0%, #2c2e31 78%, #55585c 90%, #1d1e20 100%);
   box-shadow: 0 calc(6 * var(--u)) calc(14 * var(--u)) rgba(0, 0, 0, 0.45);
 }
 
-/* Bracket arm running off to the wall. */
-.sign__mount {
+/* Bracket arm running off to the wall on the left. */
+.sign__mount--arm {
   position: absolute;
   right: calc(100% - 12 * var(--u));
-  top: calc(52 * var(--u));
+  top: calc(var(--at) * var(--u));
   width: 100vmax;
-  height: calc(13 * var(--u));
+  height: calc(var(--size) * var(--u));
   background: linear-gradient(#0d0d0e, #222326 55%, #0b0b0c);
+}
+
+/* A pole up to the ceiling; its foot is hidden behind the front. */
+.sign__mount--pole {
+  position: absolute;
+  left: calc((var(--at) - var(--size) / 2) * var(--u));
+  bottom: calc(100% - (var(--front-y) + 2) * var(--u));
+  width: calc(var(--size) * var(--u));
+  height: 100vmax;
+  background: linear-gradient(to right, #0d0d0e, #222326 55%, #0b0b0c);
 }
 
 .sign__glass {
   position: absolute;
-  inset: 0 0 calc(10 * var(--u)) 0;
-  padding: calc(13 * var(--u)) calc(14 * var(--u)) calc(15 * var(--u));
-  border-radius: calc(21 * var(--u));
+  left: calc(var(--front-x) * var(--u));
+  top: calc(var(--front-y) * var(--u));
+  width: calc(var(--front-w) * var(--u));
+  height: calc(var(--front-h) * var(--u));
+  border-radius: calc(var(--front-r) * var(--u));
   background: #050506;
   box-shadow:
     inset 0 0 0 calc(1.2 * var(--u)) #1c1d20,
@@ -90,9 +105,11 @@ body {
 }
 
 .sign__screen {
-  position: relative;
-  width: calc(256 * var(--u));
-  height: calc(96 * var(--u));
+  position: absolute;
+  left: calc(var(--panel-x) * var(--u));
+  top: calc(var(--panel-y) * var(--u));
+  width: calc(var(--cols) * var(--u));
+  height: calc(var(--rows) * var(--u));
 }
 
 .sign__screen canvas {
@@ -116,6 +133,11 @@ body {
 /* Small LEDs (phones): spread that wide, the glow needs more strength to show. */
 .sign--small #bloom {
   opacity: 0.7;
+}
+
+.sign__marks[hidden],
+.sign__back[hidden] {
+  display: none;
 }
 
 .sign__marks {
@@ -157,7 +179,8 @@ body {
   pointer-events: none;
 }
 
-/* Hidden button over the pictograms. It has no look of its own; only keyboard focus shows it. */
+/* Hidden button at the middle of the lower edge (over the pictograms, where a sign has them).
+   It has no look of its own; only keyboard focus shows it. */
 .sign__secret {
   position: absolute;
   left: 50%;

@@ -3,6 +3,7 @@
 // Positions were measured on a frontal photo of the real sign: the lit content spans
 // 242 × 85 LEDs, here inset 7 columns and 5 rows on a 256 × 96 panel.
 
+import { dim } from '../../core/color.js';
 import { small } from './fonts/small.js';
 import { bold } from './fonts/bold.js';
 import { name as nameFont, nameLarge, badge } from './fonts/name.js';
@@ -15,20 +16,6 @@ export const COLOR = { off: 0, text: 1, line: 2, low: 3, medium: 4, mediumHigh: 
 /** How full a car is, as the metro's feed words it, to a palette index. */
 const LOAD_INDEX = { low: COLOR.low, medium: COLOR.medium, mediumhigh: COLOR.mediumHigh, high: COLOR.high };
 export const loadColor = (level) => LOAD_INDEX[String(level).toLowerCase()] ?? COLOR.low;
-
-/** A '#RRGGBB' colour at a fraction of its brightness. */
-function dim(color, brightness) {
-  if (brightness >= 1) return color;
-  const channel = (i) => Math.round(parseInt(color.slice(i, i + 2), 16) * brightness).toString(16).padStart(2, '0');
-  return `#${channel(1)}${channel(3)}${channel(5)}`;
-}
-
-/** The sign's brightness settings, in percent, and the fraction for whatever was asked for. */
-export const BRIGHTNESS_LEVELS = [100, 75, 50, 30];
-export function brightnessFrom(percent) {
-  const value = Number(percent);
-  return Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(10, value)) / 100 : 1;
-}
 
 /**
  * The CSS colour ('#RRGGBB') of every palette index, given the text and line colours (index 0

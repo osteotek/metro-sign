@@ -5,8 +5,8 @@
 // With no arguments it prints the screen in the frontal reference photo
 // (Каширская, 04.03.2023 17:06), for tools/compare-grid.py.
 
-import { Framebuffer } from '../src/framebuffer.js';
-import { drawScreen, PANEL } from '../src/screens.js';
+import { Framebuffer } from '../src/core/framebuffer.js';
+import { drawScreen, PANEL } from '../src/signs/moscow-bkl/screens.js';
 
 const [lang = 'ru', name = 'Кленовый бульвар', rem = '1', date = '04.03.2023', time = '17:06', line = '11'] =
   process.argv.slice(2);

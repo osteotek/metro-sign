@@ -3,21 +3,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Framebuffer } from '../src/framebuffer.js';
-import { small } from '../src/fonts/small.js';
-import { bold } from '../src/fonts/bold.js';
-import { name, badge } from '../src/fonts/name.js';
-import { digits, DIGIT_WIDTH, DIGIT_HEIGHT } from '../src/fonts/digits.js';
-import { BADGE_SIZE, BRIGHTNESS_LEVELS, brightnessFrom, COLOR, describe, drawBadge, drawScreen, fitName, loadColor, palette, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/screens.js';
-import { HOURS } from '../src/hours.js';
-import { headwayAt, hoursFor, moscowTime, serviceDay, USUAL_HOURS } from '../src/service.js';
-import { badgeCells } from '../src/favicon.js';
-import { TrainSim, languageAt, clockAt } from '../src/sim.js';
-import { LINES } from '../src/stations.js';
+import { Framebuffer } from '../src/core/framebuffer.js';
+import { small } from '../src/signs/moscow-bkl/fonts/small.js';
+import { bold } from '../src/signs/moscow-bkl/fonts/bold.js';
+import { name, badge } from '../src/signs/moscow-bkl/fonts/name.js';
+import { digits, DIGIT_WIDTH, DIGIT_HEIGHT } from '../src/signs/moscow-bkl/fonts/digits.js';
+import { BRIGHTNESS_LEVELS, brightnessFrom } from '../src/core/color.js';
+import { BADGE_SIZE, COLOR, describe, drawBadge, drawScreen, fitName, loadColor, palette, PANEL, STRINGS, TRAIN_TRAVEL } from '../src/signs/moscow-bkl/screens.js';
+import { HOURS } from '../src/signs/moscow-bkl/hours.js';
+import { headwayAt, hoursFor, moscowTime, serviceDay, USUAL_HOURS } from '../src/signs/moscow-bkl/service.js';
+import { badgeCells } from '../src/signs/moscow-bkl/badge.js';
+const HOUSING = moscowSign.create().housing;
+const ledPitch = (width, height, dpr = 1, rotated = false) => pitchFor(width, height, dpr, rotated, HOUSING);
+import { TrainSim, languageAt, clockAt } from '../src/signs/moscow-bkl/sim.js';
+import { LINES } from '../src/signs/moscow-bkl/stations.js';
 import { matches } from '../src/picker.js';
-import { ledColor } from '../src/line-colors.js';
-import { HOUSING, ledPitch } from '../src/layout.js';
-import { fixedState, SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/view.js';
+import { ledColor } from '../src/signs/moscow-bkl/line-colors.js';
+import { ledPitch as pitchFor } from '../src/core/layout.js';
+import { moscow as moscowSign, TEXT_COLOR } from '../src/signs/moscow-bkl/index.js';
+import { fixedState, SLIDE_IN_MS, SLIDE_OUT_MS, trainOffset, viewAt } from '../src/signs/moscow-bkl/view.js';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as saver from '../saver/entry.js';
 import { formatChanges, latestVersion, nextVersion, saverInputs } from '../tools/next-release.mjs';
@@ -249,9 +253,10 @@ test('badge colours are bright enough to light, and line 11 keeps the colour see
 });
 
 test('station search matches either language and ignores case and ё', () => {
-  const station = ['Семёновская', 'Semyonovskaya'];
+  const station = { name: 'Семёновская', alt: 'Semyonovskaya' };
   for (const q of ['', '  ', 'семенов', 'СЕМЁН', 'semyon', 'OVSK']) assert.ok(matches(station, q), q);
   assert.ok(!matches(station, 'цска'));
+  assert.ok(matches({ name: 'Bleecker St' }, 'bleeck') && !matches({ name: 'Bleecker St' }, 'canal'), 'a station with one name');
 });
 
 test('the sign fits the screen it is given, and fills an upright phone when turned', () => {
@@ -428,27 +433,75 @@ test('the view shows cars only when the setting is on and a train is coming', ()
 test('the savers\' entry point applies their settings', () => {
   const lit = (frame, value) => frame.data.reduce((n, v) => n + (v === value), 0);
   const t = Date.parse('2026-12-03T19:11:24Z'); // a Russian slot with both languages
-  const chosen = saver.configure({ line: '1', station: 'Сокольники', fixed: '01:34' });
-  assert.deepEqual([chosen.line, chosen.station, chosen.color], ['1', 'Сокольники', '#D92B2C']);
-  assert.deepEqual(chosen.palette.slice(0, 3), ['', saver.textColor, '#D92B2C']);
+  const chosen = saver.configure({ line: '1', station: 'Сокольники' }, 1, '01:34');
+  assert.deepEqual([chosen.sign, chosen.line, chosen.station], ['moscow', '1', 'Сокольники']);
+  assert.deepEqual(chosen.palette.slice(0, 3), ['', TEXT_COLOR, '#D92B2C']);
   assert.equal(chosen.palette.length, 7);
+  assert.deepEqual([chosen.width, chosen.height, chosen.housing.width, chosen.housing.height], [256, 96, 284, 134]);
   assert.equal(lit(saver.frame(t), COLOR.high), 0, 'the car row is off by default');
 
-  saver.configure({ line: '1', station: 'Сокольники', fixed: '01:34', cars: true });
-  assert.ok(lit(saver.frame(t), COLOR.high) > 0);
+  // Values arrive as text (the registry) or as numbers and booleans (older Mac settings).
+  for (const cars of ['1', true, 1]) {
+    saver.configure({ line: '1', station: 'Сокольники', cars }, 1, '01:34');
+    assert.ok(lit(saver.frame(t), COLOR.high) > 0, `cars: ${JSON.stringify(cars)}`);
+  }
 
-  saver.configure({ fixed: '01:34', languages: 'en' });
+  saver.configure({ languages: 'en' }, 1, '01:34');
   const english = saver.frame(t).data.slice();
-  saver.configure({ fixed: '01:34', languages: 'ru' });
+  saver.configure({ languages: 'ru' }, 1, '01:34');
   assert.notDeepEqual(saver.frame(t).data, english);
-  saver.configure({ fixed: '01:34', languages: 'nonsense' });
-  assert.equal(saver.frame(t).data.length, saver.width * saver.height, 'unknown languages fall back');
+  saver.configure({ languages: 'nonsense' }, 1, '01:34');
+  assert.equal(saver.frame(t).data.length, 256 * 96, 'unknown languages fall back');
 
-  saver.configure({ fixed: 'none', arrival: 'blank' });
+  saver.configure({ arrival: 'blank' }, 1, 'none');
   const blank = saver.frame(t).data.slice();
-  saver.configure({ fixed: 'none' });
+  saver.configure({}, 1, 'none');
   assert.ok(lit(saver.frame(t), COLOR.line) > lit({ data: blank }, COLOR.line), 'the arrival message adds its train strip');
   assert.equal(saver.configure({ line: 'nope' }).station, 'Народное Ополчение');
+
+  // A display can have a station of its own; the others keep the shared one.
+  const stored = { line: '1', station: 'Сокольники', 'line.2': '11', 'station.2': 'ЦСКА' };
+  assert.equal(saver.configure(stored, 1).station, 'Сокольники');
+  assert.equal(saver.configure(stored, 2).station, 'ЦСКА');
+  assert.equal(saver.configure(stored, 3).station, 'Сокольники');
+  saver.configure();
+});
+
+test('the savers\' dialogs are described, and what they save is decided, in one place', () => {
+  const stored = { line: '1', station: 'Сокольники', 'line.2': '11', 'station.2': 'ЦСКА', headway: 300, cars: true, arrival: 'blank' };
+  const shown = saver.dialog(stored, 2);
+  assert.deepEqual(shown.signs.map((s) => s.id), ['moscow', 'nyc']);
+  assert.equal(shown.sign, 'moscow');
+  assert.deepEqual(shown.places, [{ group: '1', station: 'Сокольники' }, null, { group: '11', station: 'ЦСКА' }]);
+  assert.equal(shown.groups.length, LINES.length);
+  assert.equal(shown.groups[0].title, '1 · Сокольническая');
+  assert.ok(shown.groups[0].stations.includes('Сокольники'));
+  const values = Object.fromEntries(shown.options.map((o) => [o.key, o.value]));
+  assert.deepEqual(values, { headway: '300', languages: 'ru,en', brightness: '100', hours: '1', arrival: 'blank', cars: '1' });
+  for (const option of shown.options) {
+    assert.ok(option.label && ['choice', 'check'].includes(option.kind), option.key);
+    if (option.kind === 'choice') assert.ok(option.choices.some((c) => c.value === option.value), `${option.key} shows a choice`);
+    else assert.ok([option.on, option.off].includes(option.value), `${option.key} is on or off`);
+  }
+  // Headway 0 is how older savers stored "by time of day".
+  assert.equal(saver.dialog({ headway: '0' }, 1).options[0].value, 'auto');
+
+  const kept = saver.storing('moscow', [{ group: '1', station: 'Сокольники' }, { group: '1', station: 'Сокольники' }, { group: '11', station: 'ЦСКА' }], values);
+  assert.deepEqual(kept.set, {
+    sign: 'moscow', line: '1', station: 'Сокольники', headway: '300', languages: 'ru,en', brightness: '100', hours: '1', arrival: 'blank', cars: '1',
+    'line.2': '11', 'station.2': 'ЦСКА',
+  });
+  assert.ok(kept.remove.includes('line.1') && kept.remove.includes('station.3') && !kept.remove.includes('line.2'), 'a display like the rest keeps nothing of its own');
+  // What is kept reads back as what was shown.
+  assert.deepEqual(saver.dialog(kept.set, 2).places, shown.places);
+
+  // Another sign keeps its settings under its own names, beside the Moscow ones.
+  const york = saver.storing('nyc', [{ group: '1', station: 'South Ferry' }], { direction: 'N', layout: 'platform', brightness: '50' });
+  assert.deepEqual(york.set, { sign: 'nyc', 'nyc.line': '1', 'nyc.station': 'South Ferry', 'nyc.direction': 'N', 'nyc.layout': 'platform', 'nyc.brightness': '50' });
+  const both = { ...kept.set, ...york.set };
+  assert.deepEqual([saver.configure(both).sign, saver.configure(both).station], ['nyc', 'South Ferry']);
+  assert.equal(saver.configure({ ...both, sign: 'moscow' }).station, 'Сокольники');
+  assert.equal(saver.dialog(both, 1, 'moscow').places[0].station, 'Сокольники', 'the dialog can show a sign other than the stored one');
   saver.configure();
 });
 
@@ -466,10 +519,10 @@ test('the offline copy lists every file the page loads', () => {
 
 test('a release is due only for what the savers are built from', () => {
   const inputs = saverInputs(new URL('../', import.meta.url).pathname);
-  for (const path of ['src/screens.js', 'src/sim.js', 'src/view.js', 'src/stations.js', 'src/fonts/digits.js', 'saver/entry.js', 'saver', 'windows', 'tools/bundle.mjs']) {
+  for (const path of ['src/signs/moscow-bkl/screens.js', 'src/signs/moscow-bkl/sim.js', 'src/signs/moscow-bkl/stations.js', 'src/signs/moscow-bkl/fonts/digits.js', 'src/signs/nyc-irt/screens.js', 'src/signs/nyc-irt/schedule.js', 'src/core/framebuffer.js', 'saver/entry.js', 'saver', 'windows', 'tools/bundle.mjs']) {
     assert.ok(inputs.includes(path), `${path} goes into the savers`);
   }
-  for (const path of ['src/main.js', 'src/picker.js', 'src/led-renderer.js', 'styles.css', 'index.html', 'sw.js', 'README.md', 'tests']) {
+  for (const path of ['src/main.js', 'src/picker.js', 'src/core/led-renderer.js', 'src/signs/moscow-bkl/live.js', 'src/signs/nyc-irt/live.js', 'styles.css', 'index.html', 'sw.js', 'README.md', 'tests']) {
     assert.ok(!inputs.includes(path), `${path} is the page's or the project's alone`);
   }
   assert.ok(inputs.includes(':(exclude)windows/MetroSign.ShellTest'), 'the Windows test is not part of the saver');
@@ -583,14 +636,22 @@ test('brightness dims every lit colour, and nothing else', () => {
 
 test('the savers follow the hours, the time of day and the brightness too', () => {
   const night = moscow('2026-12-10T03:30:00');
-  const frameAt = (ms) => saver.frame(ms, '10.12.2026', '03:30').data.slice();
-  saver.configure({ line: '11', station: 'Народное Ополчение' });
-  assert.deepEqual(frameAt(night), frameAt(night + 10 * 60_000), 'no trains: the screen stands still');
-  saver.configure({ line: '11', station: 'Народное Ополчение', fixed: 'closed' });
+  const frameAt = (ms) => saver.frame(ms).data.slice();
+  const station = { line: '11', station: 'Народное Ополчение' };
+  saver.configure(station);
+  // 36 seconds on: the same minute on the clock and the same language's turn.
+  assert.deepEqual(frameAt(night), frameAt(night + 36_000), 'no trains: the screen stands still');
+  saver.configure(station, 1, 'closed');
   const closed = frameAt(night);
-  saver.configure({ line: '11', station: 'Народное Ополчение', hours: false });
+  saver.configure({ ...station, hours: '0' });
   assert.notDeepEqual(frameAt(night), closed, 'round the clock: a countdown');
   assert.notDeepEqual(frameAt(night), frameAt(night + 10 * 60_000));
-  assert.equal(saver.configure({ brightness: 50 }).palette[1], '#797b80');
-  assert.equal(saver.configure({}).palette[1], saver.textColor);
+  assert.equal(saver.configure({ brightness: '50' }).palette[1], '#797b80');
+  assert.equal(saver.configure({}).palette[1], TEXT_COLOR);
+  // The clock is worked out without the engine's help, so it needs no date and time from the host.
+  saver.configure(station, 1, '01:34');
+  const drawn = saver.frame(Date.parse('2026-12-03T19:11:24Z')).data;
+  const expected = new Framebuffer(PANEL.width, PANEL.height);
+  drawScreen(expected, { lang: 'ru', name: 'Народное Ополчение', line: '11', date: '03.12.2026', time: '22:11', remaining: 94 });
+  assert.deepEqual(drawn, expected.data);
 });

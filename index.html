@@ -17,39 +17,24 @@
   </head>
   <body>
     <main class="scene">
-      <div class="sign" id="sign" role="img" aria-label="Metro platform countdown sign" title="Click for full screen">
-        <div class="sign__mount"></div>
-        <div class="sign__back"></div>
+      <div class="sign" id="sign" role="img" aria-label="Metro platform sign" title="Click for full screen">
+        <!-- The mount, the reflections and the sizes of everything here come from the sign (main.js). -->
+        <div class="sign__mounts" id="mounts"></div>
+        <div class="sign__back" id="back"></div>
         <div class="sign__glass">
           <div class="sign__screen">
             <canvas id="leds"></canvas>
             <canvas id="bloom"></canvas>
           </div>
-          <div class="sign__marks" aria-hidden="true">
+          <div class="sign__marks" id="marks" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M12 22c-4-4.6-7-8-7-11.5a7 7 0 0 1 14 0C19 14 16 17.4 12 22z" /><circle cx="12" cy="10.5" r="3.6" /><circle cx="12" cy="10.5" r="1" /></svg>
             <span class="sign__sensor"></span>
             <svg viewBox="0 0 24 24"><path d="M12 22c-4-4.6-7-8-7-11.5a7 7 0 0 1 14 0C19 14 16 17.4 12 22z" /><path d="M8.3 13.5 9.8 8l2.2 3.6L14.2 8l1.5 5.5" /></svg>
           </div>
-          <!-- Hidden button over the pictograms: opens the station chooser. -->
+          <!-- Hidden button at the middle of the lower edge: opens the station chooser. -->
           <button class="sign__secret" id="station-button" type="button" aria-label="Choose station" aria-haspopup="dialog"></button>
           <!-- What the glass reflects: the bright ceiling with its panel joints, and the dark hall below. -->
-          <svg class="sign__reflection" viewBox="0 0 284 124" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="ceiling" x1="0" y1="0" x2="0.25" y2="1">
-                <stop offset="0" stop-color="#fff" stop-opacity="0.11" />
-                <stop offset="0.7" stop-color="#fff" stop-opacity="0.04" />
-                <stop offset="1" stop-color="#fff" stop-opacity="0.015" />
-              </linearGradient>
-              <linearGradient id="glint" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stop-color="#fff" stop-opacity="0" />
-                <stop offset="0.5" stop-color="#fff" stop-opacity="0.16" />
-                <stop offset="1" stop-color="#fff" stop-opacity="0" />
-              </linearGradient>
-            </defs>
-            <polygon points="0,0 284,0 284,40 206,58 120,50 0,66" fill="url(#ceiling)" />
-            <path d="M92 0 78 53 M176 0 163 54 M246 0 240 49" stroke="#000" stroke-opacity="0.55" stroke-width="0.6" fill="none" />
-            <polygon points="150,0 172,0 128,124 106,124" fill="url(#glint)" opacity="0.35" />
-          </svg>
+          <svg class="sign__reflection" id="reflection" preserveAspectRatio="none" aria-hidden="true"></svg>
         </div>
       </div>
     </main>
@@ -63,47 +48,10 @@
         <p class="picker__status" id="feed-status" role="status"></p>
         <details class="picker__settings">
           <summary>Настройки · Settings</summary>
-          <div class="picker__options">
+          <div class="picker__options" id="options">
             <label>
-              <span>Интервал поездов · Train every</span>
-              <select id="set-headway">
-                <option value="auto">По времени суток · By time of day</option>
-                <option value="90">1,5 мин</option>
-                <option value="120">2 мин</option>
-                <option value="180">3 мин</option>
-                <option value="240">4 мин</option>
-                <option value="300">5 мин</option>
-                <option value="480">8 мин</option>
-              </select>
-            </label>
-            <label>
-              <span>Язык табло · Languages</span>
-              <select id="set-lang">
-                <option value="ru,en">Русский + English</option>
-                <option value="ru">Русский</option>
-                <option value="en">English</option>
-              </select>
-            </label>
-            <label>
-              <span>Яркость · Brightness</span>
-              <select id="set-brightness">
-                <option value="100">100%</option>
-                <option value="75">75%</option>
-                <option value="50">50%</option>
-                <option value="30">30%</option>
-              </select>
-            </label>
-            <label class="picker__check">
-              <input type="checkbox" id="set-hours" />
-              <span>Первый и последний поезд · First and last trains</span>
-            </label>
-            <label class="picker__check">
-              <input type="checkbox" id="set-arrival" />
-              <span>Сообщение «Поезд прибыл» · Arrival message</span>
-            </label>
-            <label class="picker__check">
-              <input type="checkbox" id="set-cars" />
-              <span>Загруженность вагонов · Car-load row</span>
+              <span>Табло · Sign</span>
+              <select id="set-sign"></select>
             </label>
           </div>
         </details>

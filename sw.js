@@ -4,7 +4,7 @@
 // copy kept here is only a fallback for when the network fails. Everything the page can ask
 // for is fetched up front, including the parts it only loads on demand (the station chooser).
 
-const CACHE = 'metro-sign-v2';
+const CACHE = 'metro-sign-v3';
 
 // Every file the page uses. tests/sign.test.mjs checks this list against the repository.
 const FILES = [
@@ -16,25 +16,39 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'src/core/clock.js',
+  'src/core/color.js',
+  'src/core/font.js',
+  'src/core/framebuffer.js',
+  'src/core/layout.js',
+  'src/core/led-renderer.js',
+  'src/core/options.js',
   'src/favicon.js',
-  'src/fonts/bold.js',
-  'src/fonts/digits.js',
-  'src/fonts/font.js',
-  'src/fonts/name.js',
-  'src/fonts/small.js',
-  'src/framebuffer.js',
-  'src/hours.js',
-  'src/layout.js',
-  'src/led-renderer.js',
-  'src/line-colors.js',
-  'src/live.js',
   'src/main.js',
   'src/picker.js',
-  'src/screens.js',
-  'src/service.js',
-  'src/sim.js',
-  'src/stations.js',
-  'src/view.js',
+  'src/signs/index.js',
+  'src/signs/moscow-bkl/badge.js',
+  'src/signs/moscow-bkl/fonts/bold.js',
+  'src/signs/moscow-bkl/fonts/digits.js',
+  'src/signs/moscow-bkl/fonts/name.js',
+  'src/signs/moscow-bkl/fonts/small.js',
+  'src/signs/moscow-bkl/hours.js',
+  'src/signs/moscow-bkl/index.js',
+  'src/signs/moscow-bkl/line-colors.js',
+  'src/signs/moscow-bkl/live.js',
+  'src/signs/moscow-bkl/screens.js',
+  'src/signs/moscow-bkl/service.js',
+  'src/signs/moscow-bkl/sim.js',
+  'src/signs/moscow-bkl/stations.js',
+  'src/signs/moscow-bkl/view.js',
+  'src/signs/nyc-irt/feed.js',
+  'src/signs/nyc-irt/fonts/text.js',
+  'src/signs/nyc-irt/index.js',
+  'src/signs/nyc-irt/live.js',
+  'src/signs/nyc-irt/schedule.js',
+  'src/signs/nyc-irt/screens.js',
+  'src/signs/nyc-irt/sim.js',
+  'src/signs/nyc-irt/stations.js',
 ];
 
 self.addEventListener('install', (event) => {

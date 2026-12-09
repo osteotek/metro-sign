@@ -3,7 +3,7 @@
 // The outline of "0" and "1" was sampled LED by LED from a frontal photo; the other eight are
 // built from the same parts (chamfered ring, bars, hooks, diagonals) to match the user's photos.
 
-import { Font } from './font.js';
+import { Font } from '../../../core/font.js';
 
 const W = 31;
 const H = 42;

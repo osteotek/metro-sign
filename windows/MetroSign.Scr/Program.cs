@@ -1,4 +1,4 @@
-// Windows screen saver for the Moscow Metro countdown sign.
+// Windows screen saver showing a metro platform sign (Moscow's countdown board, New York's countdown clock, …).
 //
 // Windows starts a screen saver (an .exe renamed .scr) with one of:
 //   /s           run full screen
@@ -101,7 +101,7 @@ internal static class Program
 /// </summary>
 internal static class TestHooks
 {
-    /// <summary>METROSIGN_FIXED: the countdown to show, "MM:SS"; "none" for the arrival screen; "closed" for the hours with no trains.</summary>
+    /// <summary>METROSIGN_FIXED: the countdown to show, "MM:SS"; "none" for a train at the platform; "closed" for the hours with no trains.</summary>
     public static readonly string? Countdown =
         Environment.GetEnvironmentVariable("METROSIGN_FIXED") is { Length: > 0 } countdown ? countdown : null;
 
@@ -116,7 +116,7 @@ internal static class Settings
 {
     private const string Key = @"Software\MetroSignSaver";
 
-    /// <summary>Everything stored, by name (see SaverOptions for the names).</summary>
+    /// <summary>Everything stored, by name (saver/entry.js says what the names mean).</summary>
     public static Dictionary<string, string> Load()
     {
         var stored = new Dictionary<string, string>();
@@ -129,15 +129,15 @@ internal static class Settings
         return stored;
     }
 
-    /// <summary>Replaces what is stored with these values.</summary>
-    public static void Save(IReadOnlyDictionary<string, string> values)
+    /// <summary>
+    /// Stores these values and forgets those names; the rest stays (another sign's settings are
+    /// kept for when it is chosen again).
+    /// </summary>
+    public static void Save(IReadOnlyDictionary<string, string> set, IEnumerable<string> remove)
     {
         using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
-        foreach (var name in key.GetValueNames())
-        {
-            if (!values.ContainsKey(name)) key.DeleteValue(name, throwOnMissingValue: false);
-        }
-        foreach (var (name, value) in values) key.SetValue(name, value);
+        foreach (var name in remove) key.DeleteValue(name, throwOnMissingValue: false);
+        foreach (var (name, value) in set) key.SetValue(name, value);
     }
 }
 

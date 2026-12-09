@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Checks that the three renderers still draw the same sign: the page (in headless Chrome), the
-// Mac saver and the Windows saver each draw it with their own code, so a change to one can
-// leave the others behind. Renders the same frames from each and fails if they have drifted.
+// Checks that the three renderers still draw the same signs: the page (in headless Chrome), the
+// Mac saver and the Windows saver each draw them with their own code, so a change to one can
+// leave the others behind. Renders the same frames of every sign from each and fails if they
+// have drifted.
 //
 //   node tools/compare-renderers.mjs [--out DIR] [--require-all]
 //
@@ -19,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 
 import { createApp } from '../server.mjs';
-import { languageAt } from '../src/sim.js';
+import { languageAt } from '../src/signs/moscow-bkl/sim.js';
+import { configure } from '../saver/entry.js';
 
 const run = promisify(execFile); // never the blocking kind: the page is served from this process
 const ROOT = resolve(fileURLToPath(import.meta.url), '../..');
@@ -35,8 +37,18 @@ const LIMITS = { whole: 4, matrix: 6 };
 
 const SCENES = [
   { name: 'countdown', fixed: '02:48' },
-  { name: 'arrival', fixed: 'none' },
+  { name: 'arrival', fixed: 'none' }, // a train at the platform
   { name: 'closed', fixed: 'closed' }, // the hours with no trains
+];
+
+// Every sign, and each layout of one that has several, as each renderer is asked for it: the
+// page by its address, the Mac saver by its saved settings, the Windows saver by its registry
+// values. `lang` is filled in for the moment the frames show. Every renderer is asked for the
+// Moscow sign's car row, which is off by default.
+const SIGNS = [
+  { name: 'moscow', page: (lang) => `lang=${lang}&cars=1`, mac: { cars: true }, windows: 'Cars=1' },
+  { name: 'new-york', page: () => 'sign=nyc', mac: { sign: 'nyc' }, windows: 'Sign=nyc' },
+  { name: 'new-york-board', page: () => 'sign=nyc&layout=board', mac: { sign: 'nyc', 'nyc.layout': 'board' }, windows: 'Sign=nyc;Nyc.layout=board' },
 ];
 
 /** Decodes an 8-bit RGB or RGBA PNG (not interlaced) to { width, height, channels, data }. */
@@ -82,12 +94,13 @@ export function decodePng(file) {
   return { width, height, channels, data };
 }
 
-/** Where the LED matrix is in a WIDTH × HEIGHT frame, as every renderer lays the sign out. */
-function matrixRect(width, height) {
-  const pitch = Math.max(1, Math.floor(Math.min((width * 0.94) / 284, (height * 0.9) / 134)));
-  const x = Math.round((width - 284 * pitch) / 2) + 14 * pitch;
-  const y = Math.round((height - 134 * pitch) / 2) + 13 * pitch;
-  return { x, y, width: 256 * pitch, height: 96 * pitch };
+/** Where a sign's LED matrix is in a width × height frame, as every renderer lays the sign out. */
+function matrixRect(width, height, sign) {
+  const { housing, width: cols, height: rows } = configure(sign.mac);
+  const pitch = Math.max(1, Math.floor(Math.min((width * 0.94) / housing.width, (height * 0.9) / housing.height)));
+  const x = Math.round((width - housing.width * pitch) / 2) + housing.panel.x * pitch;
+  const y = Math.round((height - housing.height * pitch) / 2) + housing.panel.y * pitch;
+  return { x, y, width: cols * pitch, height: rows * pitch };
 }
 
 /** Mean absolute difference per colour channel over a rectangle of two decoded frames. */
@@ -134,8 +147,8 @@ async function main() {
     const profile = mkdtempSync(join(tmpdir(), 'metro-sign-chrome-'));
     renderers.push({
       name: 'page',
-      async render(scene, file) {
-        const url = `${base}?lang=${lang}&cars=1&fixed=${scene.fixed}&at=${encodeURIComponent(new Date(MOMENT).toISOString())}`;
+      async render(sign, scene, file) {
+        const url = `${base}?${sign.page(lang)}&fixed=${scene.fixed}&at=${encodeURIComponent(new Date(MOMENT).toISOString())}`;
         await run(chrome, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', `--user-data-dir=${profile}`,
           `--window-size=${WIDTH},${HEIGHT}`, '--virtual-time-budget=3000', `--screenshot=${file}`, url], { timeout: 120_000 });
         if (!existsSync(file)) throw new Error('Chrome did not produce a screenshot');
@@ -149,8 +162,8 @@ async function main() {
   if (existsSync(macTool) && existsSync(macBundle)) {
     renderers.push({
       name: 'Mac saver',
-      render: (scene, file) => run(macTool, [macBundle, file, String(WIDTH), String(HEIGHT), '1', scene.fixed, String(MOMENT)],
-        { env: { ...process.env, SETTINGS: '{"cars":true}' } }),
+      render: (sign, scene, file) => run(macTool, [macBundle, file, String(WIDTH), String(HEIGHT), '1', scene.fixed, String(MOMENT)],
+        { env: { ...process.env, SETTINGS: JSON.stringify(sign.mac) } }),
     });
   } else missing.push('Mac saver (build it with saver/build.sh)');
 
@@ -158,8 +171,8 @@ async function main() {
   if (existsSync(winTool)) {
     renderers.push({
       name: 'Windows saver',
-      render: (scene, file) => run('dotnet', [winTool, file, String(WIDTH), String(HEIGHT), scene.fixed, new Date(MOMENT).toISOString()],
-        { env: { ...process.env, SETTINGS: 'Cars=1', DISPLAY: '1' } }),
+      render: (sign, scene, file) => run('dotnet', [winTool, file, String(WIDTH), String(HEIGHT), scene.fixed, new Date(MOMENT).toISOString()],
+        { env: { ...process.env, SETTINGS: sign.windows, DISPLAY: '1' } }),
     });
   } else missing.push('Windows saver (build it with windows/build.sh)');
 
@@ -172,22 +185,24 @@ async function main() {
       process.exitCode = requireAll ? 1 : 0;
       return;
     }
-    const rect = matrixRect(WIDTH, HEIGHT);
     console.log(`frames in ${out}\nmean difference per channel (0–255); limits: whole picture ${LIMITS.whole}, LED matrix ${LIMITS.matrix}\n`);
-    for (const scene of SCENES) {
-      const frames = [];
-      for (const r of renderers) {
-        const file = join(out, `${scene.name}-${r.name.toLowerCase().replaceAll(' ', '-')}.png`);
-        await r.render(scene, file);
-        frames.push({ name: r.name, image: decodePng(file) });
-      }
-      for (let i = 0; i < frames.length; i++) {
-        for (let j = i + 1; j < frames.length; j++) {
-          const whole = difference(frames[i].image, frames[j].image);
-          const matrix = difference(frames[i].image, frames[j].image, rect);
-          const ok = whole <= LIMITS.whole && matrix <= LIMITS.matrix;
-          if (!ok) failed = true;
-          console.log(`${ok ? 'ok  ' : 'FAIL'}  ${scene.name.padEnd(10)} ${`${frames[i].name} vs ${frames[j].name}`.padEnd(28)} whole ${whole.toFixed(2).padStart(6)}   matrix ${matrix.toFixed(2).padStart(6)}`);
+    for (const sign of SIGNS) {
+      const rect = matrixRect(WIDTH, HEIGHT, sign);
+      for (const scene of SCENES) {
+        const frames = [];
+        for (const r of renderers) {
+          const file = join(out, `${sign.name}-${scene.name}-${r.name.toLowerCase().replaceAll(' ', '-')}.png`);
+          await r.render(sign, scene, file);
+          frames.push({ name: r.name, image: decodePng(file) });
+        }
+        for (let i = 0; i < frames.length; i++) {
+          for (let j = i + 1; j < frames.length; j++) {
+            const whole = difference(frames[i].image, frames[j].image);
+            const matrix = difference(frames[i].image, frames[j].image, rect);
+            const ok = whole <= LIMITS.whole && matrix <= LIMITS.matrix;
+            if (!ok) failed = true;
+            console.log(`${ok ? 'ok  ' : 'FAIL'}  ${`${sign.name} ${scene.name}`.padEnd(26)} ${`${frames[i].name} vs ${frames[j].name}`.padEnd(28)} whole ${whole.toFixed(2).padStart(6)}   matrix ${matrix.toFixed(2).padStart(6)}`);
+          }
         }
       }
     }
