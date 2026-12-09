@@ -20,9 +20,8 @@ export function startLive(instance, onChange, get = (url) => fetch(url, { signal
   let timer = 0;
   let stopped = false;
   let error = 'connecting';
-  const { line, direction, place } = instance;
-  const [platform] = instance.platforms;
-  const url = feedFor(line.id, platform.split('/')[1]);
+  const { line, code, direction, place } = instance;
+  const url = feedFor(line.id, code);
   const where = `${line.name} line, ${place.station}, ${line.directions[direction].name.toLowerCase()}`;
 
   async function poll() {
@@ -33,8 +32,9 @@ export function startLive(instance, onChange, get = (url) => fetch(url, { signal
       const predictions = await response.json();
       if (stopped) return;
       const now = Math.floor(Date.now() / 1000);
-      instance.setTrains(arrivalsFrom(predictions, line, direction, now), now);
-      error = null;
+      const trains = arrivalsFrom(predictions, line, direction, now, code);
+      instance.setTrains(trains, now);
+      error = trains.length ? null : 'TfL lists no trains for this platform';
       onChange();
     } catch (problem) {
       if (stopped) return;

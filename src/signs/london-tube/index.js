@@ -13,7 +13,9 @@ import { LINES } from './stations.js';
 
 const DEFAULT_LINE = 'central';
 const DEFAULT_STATION = 'Mile End';
-// Arrivals asked of TfL are shown for this long after they were fetched; then the simulated ones come back.
+// Arrivals asked of TfL are shown for this long after they were fetched; then the simulated ones
+// come back. They are shown only if TfL listed a train for the platform at all: it has none for
+// what leaves a terminus, and at times none for a platform whose trains are running.
 const LIVE_FOR = 120; // seconds
 
 // The housing in LED pitches, from the photo of the one at Mile End: a grey metal box hung
@@ -162,7 +164,7 @@ function create(raw = {}) {
   }
   apply(raw);
 
-  const isLive = (nowMs) => !fixed && live !== null && Math.floor(nowMs / 1000) - live.at <= LIVE_FOR;
+  const isLive = (nowMs) => !fixed && live !== null && live.trains.length > 0 && Math.floor(nowMs / 1000) - live.at <= LIVE_FOR;
 
   function trainsAt(nowMs) {
     if (fixed) return fixed;
@@ -197,9 +199,12 @@ function create(raw = {}) {
     get platforms() {
       return [platform];
     },
-    /** The line (its entry in stations.js) and the direction ('outbound' or 'inbound') in force. */
+    /** The line (its entry in stations.js), the station's code there, and the direction ('outbound' or 'inbound') in force. */
     get line() {
       return station.line;
+    },
+    get code() {
+      return station.code;
     },
     get direction() {
       return direction;
@@ -219,7 +224,7 @@ function create(raw = {}) {
     /** What was fetched from liveFeeds, as Uint8Arrays; nowMs is when. Throws if it cannot be read. */
     takeFeeds(buffers, nowMs) {
       const now = Math.floor(nowMs / 1000);
-      live = { trains: arrivalsFrom(JSON.parse(textFromBytes(buffers[0])), station.line, direction, now), at: now };
+      live = { trains: arrivalsFrom(JSON.parse(textFromBytes(buffers[0])), station.line, direction, now, station.code), at: now };
     },
     /** Whether the trains on show are TfL's. */
     isLive,

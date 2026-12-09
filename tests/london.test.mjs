@@ -346,7 +346,10 @@ test("TfL's arrivals are read: one line, one direction, soonest first", () => {
     prediction({ vehicleId: '106', towards: 'Check Front of Train', expectedArrival: '2026-12-09T12:20:00Z' }),
     null,
   ];
-  assert.deepEqual(arrivalsFrom(answer, line, 'outbound', now), [
+  // Trains that end their journey at the station itself are not trains to anywhere.
+  answer.push(prediction({ vehicleId: '107', towards: 'Mile End', destinationNaptanId: '940GZZLUMED', expectedArrival: '2026-12-09T12:01:00Z' }));
+  assert.equal(arrivalsFrom(answer, line, 'outbound', now).length, 6);
+  assert.deepEqual(arrivalsFrom(answer, line, 'outbound', now, 'MED'), [
     { destination: 'Epping', due: now + 180 },
     { destination: 'Hainault via Newbury Park', due: now + 450 },
     { destination: 'Loughton', due: now + 600 },
@@ -375,6 +378,10 @@ test("the sign shows TfL's arrivals for two minutes after they were fetched, the
   sign.setTrains([{ destination: 'Epping', due: now + 5 }], now);
   assert.equal(sign.frame(fb, t0 + 20_000).text, '1 Epping. 12:00:20');
   assert.equal(sign.frame(fb, t0 + 26_000).text, '12:00:26');
+  // TfL lists nothing for some platforms (what leaves a terminus, for one): the sign then simulates.
+  sign.setTrains([], now);
+  assert.equal(sign.isLive(t0), false);
+  assert.match(sign.frame(fb, t0).text, /^1 .+, \d+ mins?\. 2 /);
   // Another platform forgets them; a frozen sign never shows them.
   sign.apply({ direction: 'inbound' });
   assert.equal(sign.isLive(t0), false);
@@ -399,6 +406,13 @@ test("the page asks TfL itself and hands the sign its platform's trains", async 
   assert.match(sign.frame(fb, Date.now()).text, /^1 Epping, 4 mins\./);
   live.stop();
   assert.equal(sign.isLive(Date.now()), false);
+  // Nothing listed for the platform: simulated, and the status line says so.
+  answer = () => new Response(JSON.stringify([prediction({ destinationNaptanId: '940GZZLUMED' })]));
+  const empty = startLive(sign, () => {}, async () => answer());
+  await new Promise((done) => setTimeout(done, 20));
+  assert.equal(empty.status, 'offline');
+  assert.match(empty.text(), /No TfL data, simulating .*TfL lists no trains for this platform/);
+  empty.stop();
   // An answer that cannot be used leaves the sign simulating, and says why.
   answer = () => new Response('{"message":"limit"}', { status: 429 });
   const failing = startLive(sign, () => {}, async () => answer());
