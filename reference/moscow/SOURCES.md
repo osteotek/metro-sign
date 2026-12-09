@@ -1,8 +1,15 @@
-# Downloaded reference photos — sources and licences
+# Moscow Metro countdown board — reference material
+
+Everything in `reference/moscow/`. Only this file is in the repository; the photos and video stay local.
+
+- `IMG_…jpg`, `VID_…mp4` — four photos and one video of the sign taken for this project (ЦСКА and Мнёвники directions, 3 December 2026).
+- `video-frames/` — stills taken from that video.
+- `analysis/` — crops and side-by-side comparisons made while measuring the sign.
+- `web/` — downloaded photos, listed below.
 
 Downloaded 2026-12-08. Files are for private reference; if any are republished, the licence terms below (attribution, share-alike) apply.
 
-## Wikimedia Commons — `commons/` (1600 px) and `commons/full/` (originals)
+## Wikimedia Commons — `web/commons/` (1600 px) and `web/commons/full/` (originals)
 
 From [Category:Countdown clocks in Moscow Metro](https://commons.wikimedia.org/wiki/Category:Countdown_clocks_in_Moscow_Metro).
 
@@ -25,7 +32,7 @@ From [Category:Countdown clocks in Moscow Metro](https://commons.wikimedia.org/w
 | `Сокольники_2023-03-01.tiff.jpg` | Svetlov Artem | CC BY 4.0 | — | [Сокольники 2023-03-01.tiff](https://commons.wikimedia.org/wiki/File:%D0%A1%D0%BE%D0%BA%D0%BE%D0%BB%D1%8C%D0%BD%D0%B8%D0%BA%D0%B8_2023-03-01.tiff) |
 | `Станция_Нагатинский_Затон_платформа_01.01.2024_.jpg` | Brateevsky | CC BY-SA 4.0 | yes | [Станция Нагатинский Затон, платформа (01.01.2024).jpg](https://commons.wikimedia.org/wiki/File:%D0%A1%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D1%8F_%D0%9D%D0%B0%D0%B3%D0%B0%D1%82%D0%B8%D0%BD%D1%81%D0%BA%D0%B8%D0%B9_%D0%97%D0%B0%D1%82%D0%BE%D0%BD,_%D0%BF%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0_(01.01.2024).jpg) |
 
-## Moscow Department of Transport Telegram channel — `telegram-dtroad/`
+## Moscow Department of Transport Telegram channel — `web/telegram-dtroad/`
 
 Three press photos from the post of 2023-03-31 announcing countdown boards on all BKL stations: https://t.me/DtRoad/24339 (© Дептранс Москвы; no open licence stated — reference use only).
 

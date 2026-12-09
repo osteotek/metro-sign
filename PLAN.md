@@ -4,7 +4,7 @@ Goal: a web page that reproduces the platform countdown board ("табло об�
 
 ## 1. What the sign is (from the references)
 
-Reference material: 4 photos + 1 video in `reference/` (ЦСКА and Мнёвники directions, 3 Dec 2026), plus 19 downloaded photos in `reference/web/` (7 of them also as full-resolution originals) (sources and licences in `reference/web/SOURCES.md`) and crops in `reference/analysis/` and `reference/video-frames/`.
+Reference material: 4 photos + 1 video in `reference/moscow/` (ЦСКА and Мнёвники directions, 3 Dec 2026), plus 19 downloaded photos in `reference/moscow/web/` (7 of them also as full-resolution originals) (sources and licences in `reference/moscow/SOURCES.md`) and crops in `reference/moscow/analysis/` and `reference/moscow/video-frames/`.
 
 ### Screen content
 
@@ -20,7 +20,7 @@ Reference material: 4 photos + 1 video in `reference/` (ЦСКА and Мнёвн�
 
 - Seconds tick down once per second; both fields are always two digits with a leading zero.
 - Language alternates RU ↔ EN as a hard cut, with no animation, on a second boundary. Each language stays for roughly 6 s. The timestamps bound it to 5.6–8.2 s; 6 s is my pick within that range.
-- When the countdown reaches zero the digits and units disappear and only rows 1–3 stay lit (`reference/IMG_20261203_221136059_HDR.jpg`). About 10 s later a new countdown appears for the next train (`02 min 48 sec` at 22:11:42, which implies a headway of about 3 min).
+- When the countdown reaches zero the digits and units disappear and only rows 1–3 stay lit (`reference/moscow/IMG_20261203_221136059_HDR.jpg`). About 10 s later a new countdown appears for the next train (`02 min 48 sec` at 22:11:42, which implies a headway of about 3 min).
 - Text is white. The lilac and cyan tints in the video are camera artefacts: the colour changes within two seconds of the same clip, and every other photo shows white.
 
 ### LED grid (measured on the frontal Kashirskaya photo, 3.65 photo px per LED both ways)
@@ -74,13 +74,13 @@ src/fonts/*.js        bitmap fonts as text art
 src/screens.js        countdown and arrived layouts, RU/EN strings
 src/sim.js            headway/countdown state machine, clock
 tools/sample-grid.py  samples a reference photo on the LED grid → text art
-reference/            photos, crops, sources (already here)
+reference/moscow/     photos, crops, sources (already here)
 ```
 
 ## 4. Milestones
 
-1. **Calibrate and capture glyphs.** Write `tools/sample-grid.py`: given a photo crop, grid origin and pitch, sample each LED centre and print text art. Run it on `reference/web/commons/full/Kashirskaya_eastern_hall_04.03.2023_.jpg` (3.65 px per LED, nearly frontal) to get exact positions and the glyphs present there, and on the Печатники close-up for stroke detail. Fix the exact margins and confirm 256 × 96.
-2. **Framebuffer and LED renderer.** Draw a test pattern, then one hard-coded screen. Check dot size, gap and bloom against `reference/analysis/kashirskaya_frontal_crop_3.65px-per-led.jpg` side by side.
+1. **Calibrate and capture glyphs.** Write `tools/sample-grid.py`: given a photo crop, grid origin and pitch, sample each LED centre and print text art. Run it on `reference/moscow/web/commons/full/Kashirskaya_eastern_hall_04.03.2023_.jpg` (3.65 px per LED, nearly frontal) to get exact positions and the glyphs present there, and on the Печатники close-up for stroke detail. Fix the exact margins and confirm 256 × 96.
+2. **Framebuffer and LED renderer.** Draw a test pattern, then one hard-coded screen. Check dot size, gap and bloom against `reference/moscow/analysis/kashirskaya_frontal_crop_3.65px-per-led.jpg` side by side.
 3. **Fonts.** Big digits first (all ten), then the two 5 × 7 sets, then the station-name font. Glyphs not present in any photo are drawn to match the ones that are.
 4. **Screens and layout.** RU and EN countdown screens and the arrived screen, using the table above. Long station names: check whether they fit beside the date (e.g. `Нижегородская`, `Проспект Вернадского`) and shrink the tracking or truncate.
 5. **Simulation.** Countdown, arrived state, new countdown, language toggle every 6 s on a second boundary, live Moscow date and time.
@@ -92,8 +92,8 @@ Stretch: the green segment row, the two-train fork layout, other lines' badge co
 ## 5. How to verify
 
 - **Pixel check:** dump the framebuffer as text art and diff it against the output of `sample-grid.py` for the Кленовый бульвар `00 мин 01 сек` screen. Target: identical apart from glyphs corrected by hand.
-- **Visual check:** screenshot the page at the same crop and compare with your `reference/IMG_20261203_221142044_HDR.jpg` and the Kashirskaya crop.
-- **Timing check:** play the page next to `reference/VID_20261203_221122379.mp4`; ticks and the RU → EN cut should line up over the 8.5 s clip.
+- **Visual check:** screenshot the page at the same crop and compare with your `reference/moscow/IMG_20261203_221142044_HDR.jpg` and the Kashirskaya crop.
+- **Timing check:** play the page next to `reference/moscow/VID_20261203_221122379.mp4`; ticks and the RU → EN cut should line up over the 8.5 s clip.
 
 ## 6. Open points
 
@@ -125,3 +125,5 @@ Added after the first build, at the user's request:
 - **Car-load row, settings, offline.** The page and both savers show a car-load row under the countdown (simulated, or from the live feed). The chooser and both savers' option dialogs set the headway, languages, arrival message and car row; the savers can have a station per display. A service worker lets the page load offline.
 - **Service hours, time of day, brightness.** Simulated trains run between the metro's first and last trains for the platform (`src/hours.js`) and as far apart as is usual at each hour; between the last and the first train the sign shows when the first is due. A brightness setting dims the lit LEDs. All three are in the page and both savers. The Mac saver gets a Finder icon when installed with `saver/build.sh --install`.
 - **Renderer comparison and release rules.** CI renders the same frames from the page and both savers and fails if they differ beyond small limits; releases are made only when the savers' inputs change.
+
+What came next was planned separately: `PLAN-cities.md` covers the New York subway countdown sign and the changes that let other cities follow, both now built. The file layout in section 3 is from before that: the Moscow sign now lives in `src/signs/moscow-bkl/`.

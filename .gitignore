@@ -7,8 +7,9 @@ windows/*/obj/
 windows/MetroSign.Core/metro-sign.js
 
 # Reference photos and video stay local: the originals are personal and the downloaded ones
-# belong to their authors. reference/web/SOURCES.md lists where the downloads came from.
+# belong to their authors. There is one folder per city, and only its SOURCES.md, which lists
+# where the downloads came from, is kept.
 reference/*
-!reference/web/
-reference/web/*
-!reference/web/SOURCES.md
+!reference/*/
+reference/*/*
+!reference/*/SOURCES.md
