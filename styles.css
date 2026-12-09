@@ -123,6 +123,30 @@ body {
   box-shadow: 0 0 0 calc(1 * var(--u)) #0b0a09;
 }
 
+/* The box of an analogue clock joined to a display's: painted like it, with the dial inside. */
+.sign__clock {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  border-radius: calc(1 * var(--u));
+  background: linear-gradient(color-mix(in srgb, var(--front-color) 62%, #000) calc(4 * var(--u)), var(--front-color) calc(4 * var(--u)));
+  box-shadow:
+    inset 0 0 0 calc(0.5 * var(--u)) color-mix(in srgb, var(--front-color) 55%, #000),
+    0 calc(1 * var(--u)) 0 color-mix(in srgb, var(--front-color) 40%, #000);
+}
+
+.sign__clock[hidden] {
+  display: none;
+}
+
+.sign__clock svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* A word printed on the box. */
 .sign__label {
   position: absolute;

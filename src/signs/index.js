@@ -21,12 +21,14 @@
 //       panel               { width, height } of its LED matrix
 //       housing             the box around it, as data in LED pitches (each host draws it):
 //                           front.color makes its face painted metal rather than black glass,
-//                           and windows lists where the matrix has LEDs, if not everywhere
+//                           and windows lists where the matrix has LEDs, if not everywhere;
+//                           labels are words printed on it (core/picture.js), clock a dial
 //       palette             the colour of every index in its frames
 //       values, place       the settings and station in force
 //       title, badge        for a window title and an icon
 //       apply(raw)          change settings without starting the trains afresh
-//       frame(fb, nowMs)    draw the screen for that moment → { sliding, text, lang }
+//       frame(fb, nowMs)    draw the screen for that moment → { sliding, text, lang }, and
+//                           clock: { key, hands } where its housing has a clock (core/analog-clock.js)
 //
 // Adding a city is adding a folder here and a line below.
 

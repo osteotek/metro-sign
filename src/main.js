@@ -91,6 +91,7 @@ const pickerDialog = document.getElementById('picker');
 const feedStatus = document.getElementById('feed-status');
 
 let housingShown = null;
+let clockKey = ''; // the time the clock's hands were last drawn for
 
 /** Sizes the housing and builds its mount and reflections from the sign's description. */
 function buildHousing() {
@@ -141,6 +142,23 @@ function buildHousing() {
     picture.className = 'sign__label';
     for (const [name, value] of Object.entries({ x: l.x - h.front.x, y: l.y - h.front.y, w: l.width, h: l.height })) picture.style.setProperty(`--${name}`, String(value));
     labels.append(picture);
+  }
+
+  // An analogue clock in a box of its own beside the display: the dial and its marks are drawn
+  // here once, the hands whenever a frame says they have moved.
+  const clockBox = document.getElementById('clock');
+  clockBox.hidden = !h.clock;
+  clockKey = '';
+  if (h.clock) {
+    const c = h.clock;
+    for (const [name, value] of Object.entries({ x: c.box.x, y: c.box.y, w: c.box.width, h: c.box.height })) clockBox.style.setProperty(`--${name}`, String(value));
+    clockBox.style.setProperty('--front-color', h.front.color ?? '#1B1C1F');
+    const polygon = (points) => `<polygon points="${points.map(([x, y]) => `${x - c.box.x},${y - c.box.y}`).join(' ')}" />`;
+    clockBox.innerHTML = `<svg viewBox="0 0 ${c.box.width} ${c.box.height}" aria-hidden="true">
+        <circle cx="${c.cx - c.box.x}" cy="${c.cy - c.box.y}" r="${c.radius}" fill="${c.dial}" />
+        <g fill="${c.ink}">${c.marks.map(polygon).join('')}</g>
+        <g fill="${c.ink}" id="hands"></g>
+      </svg>`;
   }
 
   const back = document.getElementById('back');
@@ -223,8 +241,13 @@ function layout() {
 /** Draws the current screen; returns true while something on it is moving. */
 function render() {
   const now = Number.isNaN(frozenAt) ? Date.now() : frozenAt;
-  const { sliding, text, lang } = instance.frame(fb, now, reducedMotion.matches);
+  const { sliding, text, lang, clock } = instance.frame(fb, now, reducedMotion.matches);
   renderer.draw(fb);
+  if (clock && clock.key !== clockKey && housingShown?.clock) {
+    clockKey = clock.key;
+    const { x, y } = housingShown.clock.box;
+    document.getElementById('hands').innerHTML = clock.hands.map((hand) => `<polygon points="${hand.map(([hx, hy]) => `${hx - x},${hy - y}`).join(' ')}" />`).join('');
+  }
   document.documentElement.lang = lang;
   document.documentElement.dataset.sign = sign.id;
   document.documentElement.dataset.feed = live ? live.status : 'simulation';

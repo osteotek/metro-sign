@@ -181,7 +181,7 @@ internal sealed class SignForm : Form
             if (!_logic.Sliding && second == _lastSecond) return;
             _lastSecond = second;
             if (!_logic.Frame(now, _leds)) return;
-            var changed = _renderer.Update(_leds);
+            var changed = _renderer.Update(_leds, _logic.Hands);
             if (changed.Width <= 0 || changed.Height <= 0) return;
             if (_renderer.Width == ClientSize.Width && _renderer.Height == ClientSize.Height)
                 Invalidate(new Rectangle(changed.X, changed.Y, changed.Width, changed.Height));

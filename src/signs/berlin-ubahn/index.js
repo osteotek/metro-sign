@@ -1,6 +1,8 @@
 // The Berlin U-Bahn's LED platform display (BVG's DAISY), as it read until 2024, as a sign
 // module. See src/signs/index.js for the shape every module has.
 
+import { clockHands, clockMarks } from '../../core/analog-clock.js';
+import { localParts } from '../../core/clock.js';
 import { BRIGHTNESS_OPTION, brightnessFrom, dim } from '../../core/color.js';
 import { optionValues } from '../../core/options.js';
 import { bold } from './fonts/text.js';
@@ -35,12 +37,27 @@ function label(key, x, baseline, right = false) {
   };
 }
 
-function housingFor(panel, track) {
-  const width = panel.width + BEZEL.left + BEZEL.right;
+// The clock's box is as tall as the display's and joined to one end of it. Beside a large
+// display the dial is 70 LED pitches across in a box 114 wide (measured at Bundestag); beside
+// a small one both are smaller in proportion.
+const CLOCK = { small: { width: 74, radius: 23 }, large: { width: 114, radius: 35 } };
+
+function housingFor(panel, track, clockSide) {
+  const size = panel === LARGE ? CLOCK.large : CLOCK.small;
+  const boxWidth = panel.width + BEZEL.left + BEZEL.right;
+  const clockWidth = clockSide === 'none' ? 0 : size.width;
+  const width = boxWidth + clockWidth;
   const height = panel.height + BEZEL.top + BEZEL.bottom;
-  const left = BEZEL.left;
+  const boxLeft = clockSide === 'left' ? clockWidth : 0; // where the display's own box starts
+  const left = boxLeft + BEZEL.left;
   const top = POLES + BEZEL.top;
+  const clockLeft = clockSide === 'left' ? 0 : boxWidth;
+  const [cx, cy] = [clockLeft + clockWidth / 2, POLES + height / 2 - 1];
   return {
+    clock:
+      clockSide === 'none'
+        ? null
+        : { box: { x: clockLeft, y: POLES, width: clockWidth, height }, cx, cy, radius: size.radius, dial: '#F3F1E9', ink: '#141414', marks: clockMarks(cx, cy, size.radius) },
     // What is printed on the box: "Linie" over the line numbers, "Ziel" over the destinations,
     // "Abfahrt" over the times, and under the matrix the platform's number.
     labels: [
@@ -51,10 +68,10 @@ function housingFor(panel, track) {
     ],
     width,
     height: height + POLES,
-    panel: { x: BEZEL.left, y: POLES + BEZEL.top },
-    front: { x: 0, y: POLES, width, height, radius: 1, color: '#1B1C1F' },
+    panel: { x: left, y: top },
+    front: { x: boxLeft, y: POLES, width: boxWidth, height, radius: 1, color: '#1B1C1F' },
     box: null,
-    mount: { kind: 'poles', x: [Math.round(width * 0.25), Math.round(width * 0.75)], width: 8 },
+    mount: { kind: 'poles', x: [boxLeft + Math.round(boxWidth * 0.25), boxLeft + Math.round(boxWidth * 0.75)], width: 8 },
     marks: null,
     reflection: null,
     windows: [{ x: 0, y: 0, width: panel.width, height: panel.height }],
@@ -64,9 +81,9 @@ function housingFor(panel, track) {
 }
 const housings = new Map();
 /** The housing of a display of that size over that platform; the same object each time it is asked for. */
-function housingOf(display, track) {
-  const key = `${display}/${track}`;
-  if (!housings.has(key)) housings.set(key, housingFor(display === 'large' ? LARGE : SMALL, track));
+function housingOf(display, track, clock) {
+  const key = `${display}/${track}/${clock}`;
+  if (!housings.has(key)) housings.set(key, housingFor(display === 'large' ? LARGE : SMALL, track, clock));
   return housings.get(key);
 }
 
@@ -92,12 +109,24 @@ const DISPLAY = {
 };
 // What the last row says as it runs through. BVG's own notices are not copied: it is empty unless set.
 const TEXT = { key: 'text', kind: 'text', label: 'Running text', default: '', max: 160 };
+// Many displays have an analogue clock in a box of its own at one end; many have none.
+const CLOCK_OPTION = {
+  key: 'clock',
+  kind: 'choice',
+  label: 'Clock',
+  default: 'left',
+  choices: [
+    ['left', 'On the left'],
+    ['right', 'On the right'],
+    ['none', 'None'],
+  ],
+};
 const BRIGHTNESS = { ...BRIGHTNESS_OPTION, parse: (value) => (Number(value) > 0 ? String(Math.round(brightnessFrom(value) * 100)) : null) };
-const OPTIONS = [trackOption(null), DISPLAY, TEXT, BRIGHTNESS];
+const OPTIONS = [trackOption(null), DISPLAY, CLOCK_OPTION, TEXT, BRIGHTNESS];
 
 /** The settings as they read for a station: its platforms, each with where its trains go. */
 function optionsFor(group, stationName) {
-  return [trackOption(stationOf(lineById(group), stationName) ?? null), DISPLAY, TEXT, BRIGHTNESS];
+  return [trackOption(stationOf(lineById(group), stationName) ?? null), DISPLAY, CLOCK_OPTION, TEXT, BRIGHTNESS];
 }
 
 function places() {
@@ -203,7 +232,7 @@ function create(raw = {}) {
       return values.display === 'large' ? LARGE : SMALL;
     },
     get housing() {
-      return housingOf(values.display, track);
+      return housingOf(values.display, track, values.clock);
     },
     apply,
     get values() {
@@ -254,7 +283,11 @@ function create(raw = {}) {
       }
       const view = { size: values.display, trains: trainsAt(nowMs), blink: Math.floor(nowMs / 1000) % 2 === 0, text, run };
       drawScreen(fb, view);
-      return { sliding: run !== null, text: describe(view), lang: 'de' };
+      // The clock beside the display shows Berlin's time; its hands step on the minute.
+      const dial = housingOf(values.display, track, values.clock).clock;
+      const t = localParts(nowMs / 1000, ZONE);
+      const clock = dial ? { key: `${t.hour}:${t.minute}`, hands: clockHands(dial.cx, dial.cy, dial.radius, t.hour, t.minute) } : null;
+      return { sliding: run !== null, text: describe(view), lang: 'de', clock };
     },
   };
 }

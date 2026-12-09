@@ -16,6 +16,7 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'src/core/analog-clock.js',
   'src/core/arrival-sim.js',
   'src/core/base64.js',
   'src/core/clock.js',

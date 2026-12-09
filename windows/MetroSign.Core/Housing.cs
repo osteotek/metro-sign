@@ -24,6 +24,8 @@ public sealed class Housing
     public (float X, float Y, float W, float H)[]? Windows;       // where the matrix has LEDs, in LEDs; null: everywhere
     /// <summary>Words printed on the box: where each goes, its colour, and its picture of one bit a pixel.</summary>
     public (float X, float Y, float W, float H, int Color, int PictureWidth, int PictureHeight, bool[] Bits)[] Labels = [];
+    /// <summary>An analogue clock in a box of its own beside the display: see src/core/analog-clock.js.</summary>
+    public (float X, float Y, float W, float H, float Cx, float Cy, float Radius, int Dial, int Ink, (float X, float Y)[][] Marks)? Clock;
 
     public static Housing Parse(JsonElement e)
     {
@@ -43,6 +45,13 @@ public sealed class Housing
         if (Object(e, "front") is { } painted && painted.TryGetProperty("color", out var paint) && paint.ValueKind == JsonValueKind.String) h.FrontColor = Hex(painted, "color", 0);
         if (e.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
             h.Windows = windows.EnumerateArray().Select(w => (N(w, "x"), N(w, "y"), N(w, "width"), N(w, "height"))).ToArray();
+        if (Object(e, "clock") is { } clock && Object(clock, "box") is { } clockBox)
+        {
+            (float X, float Y)[][] bars = clock.TryGetProperty("marks", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Select(bar => bar.EnumerateArray().Select(p => (p[0].GetSingle(), p[1].GetSingle())).ToArray()).ToArray()
+                : [];
+            h.Clock = (N(clockBox, "x"), N(clockBox, "y"), N(clockBox, "width"), N(clockBox, "height"), N(clock, "cx"), N(clock, "cy"), N(clock, "radius"), Hex(clock, "dial", 0xFFFFFF), Hex(clock, "ink", 0), bars);
+        }
         if (e.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array)
         {
             h.Labels = labels.EnumerateArray().Where(l => l.TryGetProperty("picture", out _)).Select(l =>

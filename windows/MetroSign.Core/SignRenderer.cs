@@ -22,6 +22,7 @@ public sealed class SignRenderer
     private readonly int[] _overlay;             // premultiplied ARGB over the LED matrix: reflections
     private readonly byte[] _shown;              // LEDs as last drawn (255 = not drawn yet)
     private readonly bool[] _hasLed;             // whether the matrix has an LED there (see Housing.Windows)
+    private (float X, float Y)[][]? _hands;      // the clock's hands as last drawn
     private readonly float[] _glow;              // blurred lit LEDs, premultiplied RGBA per LED
     private readonly float[] _glowScratch;
     private int[][] _sprites = [];               // one LED cell per palette index
@@ -90,7 +91,45 @@ public sealed class SignRenderer
     /// Draws a new LED matrix (cols × rows palette indices). Returns the rectangle of Pixels that
     /// changed, as (x, y, width, height); width 0 means nothing did.
     /// </summary>
-    public (int X, int Y, int Width, int Height) Update(ReadOnlySpan<byte> leds)
+    public (int X, int Y, int Width, int Height) Update(ReadOnlySpan<byte> leds, (float X, float Y)[][]? hands = null)
+    {
+        var clock = DrawHands(hands);
+        var matrix = UpdateMatrix(leds);
+        if (clock.Width == 0) return matrix;
+        if (matrix.Width == 0) return clock;
+        int x0 = Math.Min(clock.X, matrix.X), y0 = Math.Min(clock.Y, matrix.Y);
+        return (x0, y0, Math.Max(clock.X + clock.Width, matrix.X + matrix.Width) - x0, Math.Max(clock.Y + clock.Height, matrix.Y + matrix.Height) - y0);
+    }
+
+    /// <summary>
+    /// The hands of the clock beside the sign, where there is one: the dial is put back as the
+    /// housing has it and the hands drawn over it. Returns the dial's rectangle if they changed.
+    /// </summary>
+    private (int X, int Y, int Width, int Height) DrawHands((float X, float Y)[][]? hands)
+    {
+        if (_housing.Clock is not { } clock || hands is null || ReferenceEquals(hands, _hands)) return default;
+        _hands = hands;
+        float u = _pitch;
+        int left = Math.Max(0, (int)MathF.Floor(_originX + (clock.Cx - clock.Radius) * u)), top = Math.Max(0, (int)MathF.Floor(_originY + (clock.Cy - clock.Radius) * u));
+        int right = Math.Min(Width, (int)MathF.Ceiling(_originX + (clock.Cx + clock.Radius) * u)), bottom = Math.Min(Height, (int)MathF.Ceiling(_originY + (clock.Cy + clock.Radius) * u));
+        for (var y = top; y < bottom; y++)
+        {
+            for (var x = left; x < right; x++)
+            {
+                var pixel = _backdrop[y * Width + x];
+                float sx = (x + 0.5f - _originX) / u, sy = (y + 0.5f - _originY) / u;
+                foreach (var hand in hands)
+                {
+                    var covered = hand.Length > 2 ? PolygonCoverage(sx, sy, hand, u) : 0;
+                    if (covered > 0) pixel = unchecked((int)0xFF000000) | Over(pixel, clock.Ink, covered);
+                }
+                Pixels[y * Width + x] = pixel;
+            }
+        }
+        return (left, top, right - left, bottom - top);
+    }
+
+    private (int X, int Y, int Width, int Height) UpdateMatrix(ReadOnlySpan<byte> leds)
     {
         if (leds.Length != _shown.Length) throw new ArgumentException("wrong number of LEDs", nameof(leds));
         int minC = int.MaxValue, minR = int.MaxValue, maxC = -1, maxR = -1;
@@ -336,6 +375,30 @@ public sealed class SignRenderer
             Fill(fx + 0.5f * u, fy + 0.5f * u, gw - u, gh - u, gr - 0.5f * u, (_, y) => y < fy + 4 * u ? band : face, 1);
             foreach (var w in _housing.Windows ?? [])
                 Fill(ox + (_housing.PanelX + w.X - 1) * u, oy + (_housing.PanelY + w.Y - 1) * u, (w.W + 2) * u, (w.H + 2) * u, 0, (_, _) => 0x0B0A09, 1);
+            if (_housing.Clock is { } clock)
+            {
+                // The clock's box, painted like the display's; its dial and marks.
+                float cx0 = ox + clock.X * u, cy0 = oy + clock.Y * u, cw = clock.W * u, ch = clock.H * u;
+                Fill(cx0, cy0 + u, cw, ch, gr, (_, _) => Shade(0.4f), 1);
+                Fill(cx0, cy0, cw, ch, gr, (_, _) => Shade(0.55f), 1);
+                Fill(cx0 + 0.5f * u, cy0 + 0.5f * u, cw - u, ch - u, gr - 0.5f * u, (_, y) => y < cy0 + 4 * u ? band : face, 1);
+                float r = clock.Radius * u;
+                Fill(ox + clock.Cx * u - r, oy + clock.Cy * u - r, 2 * r, 2 * r, r, (_, _) => clock.Dial, 1);
+                for (var y = Math.Max(0, (int)(oy + clock.Cy * u - r)); y < Math.Min(Height, (int)(oy + clock.Cy * u + r) + 1); y++)
+                {
+                    for (var x = Math.Max(0, (int)(ox + clock.Cx * u - r)); x < Math.Min(Width, (int)(ox + clock.Cx * u + r) + 1); x++)
+                    {
+                        float sx = (x + 0.5f - ox) / u, sy = (y + 0.5f - oy) / u;
+                        if (Sq(sx - clock.Cx) + Sq(sy - clock.Cy) < Sq(clock.Radius * 0.55f)) continue;   // no marks near the centre
+                        foreach (var mark in clock.Marks)
+                        {
+                            if (MathF.Abs(mark[0].X - sx) > clock.Radius * 0.4f || MathF.Abs(mark[0].Y - sy) > clock.Radius * 0.4f) continue;
+                            var covered = PolygonCoverage(sx, sy, mark, u);
+                            if (covered > 0) _backdrop[y * Width + x] = unchecked((int)0xFF000000) | Over(_backdrop[y * Width + x], clock.Ink, covered);
+                        }
+                    }
+                }
+            }
             foreach (var label in _housing.Labels) DrawLabel(label, ox, oy, u);
             DrawGlassOverlay();
             return;

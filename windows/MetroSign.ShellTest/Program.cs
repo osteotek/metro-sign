@@ -449,7 +449,7 @@ static Bitmap Reference(Dictionary<string, string> stored, string? countdown, Si
     var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette, logic.Housing);
     var leds = new byte[logic.Width * logic.Height];
     logic.Frame(DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture), leds);
-    renderer.Update(leds);
+    renderer.Update(leds, logic.Hands);
     var drawn = new Bitmap(renderer.Width, renderer.Height, PixelFormat.Format32bppRgb);
     var data = drawn.LockBits(new Rectangle(0, 0, drawn.Width, drawn.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
     Marshal.Copy(renderer.Pixels, 0, data.Scan0, renderer.Pixels.Length);

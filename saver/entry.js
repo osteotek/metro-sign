@@ -111,14 +111,15 @@ export function feed(bodies, nowMs) {
 
 /**
  * The LED matrix at time nowMs (epoch milliseconds).
- * Returns { data, sliding }: data is a Uint8Array of width × height palette indices (0 off;
- * the rest as in configure()'s palette); sliding says something on the sign is moving, so ask
- * again soon rather than next second.
+ * Returns { data, sliding, clock }: data is a Uint8Array of width × height palette indices (0
+ * off; the rest as in configure()'s palette); sliding says something on the sign is moving, so
+ * ask again soon rather than next second; clock is null, or for a housing with a clock
+ * { key, hands }: the two hands as polygons in LED pitches, and a key that changes when they move.
  */
 export function frame(nowMs) {
   if (!instance) configure();
-  const { sliding } = instance.frame(fb, nowMs);
-  return { data: fb.data, sliding };
+  const { sliding, clock } = instance.frame(fb, nowMs);
+  return { data: fb.data, sliding, clock: clock ?? null };
 }
 
 /**
