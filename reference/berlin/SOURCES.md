@@ -4,7 +4,7 @@ Everything in `reference/berlin/`. Only this file is in the repository; the phot
 
 - `web/commons/` — downloaded photos at 1920 px (smaller where the original is), and `web/commons/full/` — originals of the ones worth measuring. Listed below.
 - `video/` — one video in which a display is seen working.
-- `analysis/` — crops and frame strips made while measuring for `PLAN-berlin.md`.
+- `analysis/` — crops and frame strips made while measuring for `PLAN-berlin.md`, among them the clock's dial at Bundestag (frontal, the one measured) and at Museumsinsel.
 
 ## Wikimedia Commons — `web/commons/` and `web/commons/full/`
 
