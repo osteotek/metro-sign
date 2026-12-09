@@ -4,6 +4,7 @@
 import { BRIGHTNESS_OPTION, brightnessFrom, dim } from '../../core/color.js';
 import { optionValues } from '../../core/options.js';
 import { bold } from './fonts/text.js';
+import { LABELS, LABEL_SCALE } from './labels.js';
 import { LARGE, ORANGE, PAUSE, SMALL, describe, drawScreen, runSeconds } from './screens.js';
 import { ZONE, platformKey, servicesFor, simFor } from './sim.js';
 import { LINES } from './stations.js';
@@ -15,10 +16,39 @@ const DEFAULT_STATION = 'Friedrichsfelde'; // where the display that was measure
 // the matrix behind a window, hung from the ceiling.
 const POLES = 14; // the part of the two hangers that shows above the box
 const BEZEL = { left: 16, right: 16, top: 18, bottom: 19 };
-function housingFor(panel) {
+const LABEL_COLOR = '#E6E3D8';
+
+/**
+ * A printed word for the housing: its picture, placed with its left edge (or with `right`, its
+ * right edge) at x and the line its letters stand on at y, in LED pitches from the housing's corner.
+ */
+function label(key, x, baseline, right = false) {
+  const picture = LABELS[key];
+  const width = picture.width / LABEL_SCALE;
+  return {
+    x: right ? x - width : x,
+    y: baseline - picture.baseline / LABEL_SCALE,
+    width,
+    height: picture.height / LABEL_SCALE,
+    color: LABEL_COLOR,
+    picture: { width: picture.width, height: picture.height, runs: picture.runs },
+  };
+}
+
+function housingFor(panel, track) {
   const width = panel.width + BEZEL.left + BEZEL.right;
   const height = panel.height + BEZEL.top + BEZEL.bottom;
+  const left = BEZEL.left;
+  const top = POLES + BEZEL.top;
   return {
+    // What is printed on the box: "Linie" over the line numbers, "Ziel" over the destinations,
+    // "Abfahrt" over the times, and under the matrix the platform's number.
+    labels: [
+      label('linie', left + 1, top - 1.4),
+      label('ziel', left + 30.5, top - 1.4),
+      label('abfahrt', left + panel.width - 1, top - 1.4, true),
+      label(`gleis${track}`, left + panel.width + 2, top + panel.height + 16.3, true),
+    ],
     width,
     height: height + POLES,
     panel: { x: BEZEL.left, y: POLES + BEZEL.top },
@@ -32,7 +62,13 @@ function housingFor(panel) {
     led: { gap: 0.22, corner: 0.5, unlit: '#3A2608', unlitAlpha: 0.5, back: '#070605', module: [16, 14] },
   };
 }
-const HOUSINGS = { small: housingFor(SMALL), large: housingFor(LARGE) };
+const housings = new Map();
+/** The housing of a display of that size over that platform; the same object each time it is asked for. */
+function housingOf(display, track) {
+  const key = `${display}/${track}`;
+  if (!housings.has(key)) housings.set(key, housingFor(display === 'large' ? LARGE : SMALL, track));
+  return housings.get(key);
+}
 
 const TRACKS = ['1', '2', '3', '4'];
 const lineById = (id) => LINES.find((line) => line.id === String(id ?? '').toUpperCase());
@@ -167,7 +203,7 @@ function create(raw = {}) {
       return values.display === 'large' ? LARGE : SMALL;
     },
     get housing() {
-      return HOUSINGS[values.display];
+      return housingOf(values.display, track);
     },
     apply,
     get values() {

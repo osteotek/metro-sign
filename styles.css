@@ -123,6 +123,15 @@ body {
   box-shadow: 0 0 0 calc(1 * var(--u)) #0b0a09;
 }
 
+/* A word printed on the box. */
+.sign__label {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+}
+
 .sign__screen {
   position: absolute;
   left: calc(var(--panel-x) * var(--u));
@@ -412,6 +421,22 @@ body {
   border-bottom: 1px solid #26282c;
   color: #8b8f96;
   font-size: 12px;
+}
+
+/* A setting typed in: as wide as the panel. */
+.picker__text {
+  grid-column: 1 / -1;
+}
+
+.picker__text input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid #33363b;
+  border-radius: 6px;
+  background: #0d0e10;
+  color: inherit;
+  font: inherit;
 }
 
 /* Whose data the sign is made from, where its licence asks for that to be said. */

@@ -97,6 +97,7 @@ final class MetroSignView: ScreenSaverView {
         var unlit = 0x111216, unlitAlpha: CGFloat = 0.35, back = 0x040405
         var frontColor: Int?                             // a painted metal face instead of black glass
         var windows: [CGRect]?                           // where the matrix has LEDs, in LEDs; nil: everywhere
+        var labels = [(rect: CGRect, image: CGImage)]()  // words printed on the box, as pictures
 
         init() {}
 
@@ -116,6 +117,33 @@ final class MetroSignView: ScreenSaverView {
                 front = CGRect(x: n(f["x"]), y: n(f["y"]), width: n(f["width"]), height: n(f["height"]))
                 radius = n(f["radius"])
                 if f["color"] is String { frontColor = hex(f["color"], 0) }
+            }
+            for item in d["labels"] as? [Any] ?? [] {
+                // A picture of one bit a pixel, kept as runs (see src/core/picture.js), in the label's colour.
+                guard let l = dict(item), let p = dict(l["picture"]), let runs = p["runs"] as? String else { continue }
+                let w = Int(n(p["width"])), h = Int(n(p["height"])), rgb = hex(l["color"], 0xFFFFFF)
+                guard w > 0, h > 0 else { continue }
+                var pixels = [UInt8](repeating: 0, count: w * h * 4)
+                for (y, row) in runs.split(separator: ",", omittingEmptySubsequences: false).enumerated() where y < h {
+                    var x = 0, lit = false
+                    for run in row.split(separator: " ") {
+                        let count = Int(run) ?? 0
+                        if lit {
+                            for i in x..<min(w, x + count) {
+                                let o = (y * w + i) * 4
+                                pixels[o] = UInt8((rgb >> 16) & 0xff); pixels[o + 1] = UInt8((rgb >> 8) & 0xff); pixels[o + 2] = UInt8(rgb & 0xff); pixels[o + 3] = 255
+                            }
+                        }
+                        x += count
+                        lit.toggle()
+                    }
+                }
+                guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+                      let image = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                          bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                          provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { continue }
+                labels.append((CGRect(x: n(l["x"]), y: n(l["y"]), width: n(l["width"]), height: n(l["height"])), image))
             }
             if let list = d["windows"] as? [Any] {
                 windows = list.compactMap { dict($0) }.map { CGRect(x: n($0["x"]), y: n($0["y"]), width: n($0["width"]), height: n($0["height"])) }
@@ -605,6 +633,10 @@ final class MetroSignView: ScreenSaverView {
             for w in housing.windows ?? [] {
                 ctx.fill(CGRect(x: (housing.panel.x + w.minX - 1) * u, y: (housing.panel.y + w.minY - 1) * u, width: (w.width + 2) * u, height: (w.height + 2) * u))
             }
+            ctx.interpolationQuality = .high
+            for label in housing.labels {
+                Self.draw(label.image, in: CGRect(x: label.rect.minX * u, y: label.rect.minY * u, width: label.rect.width * u, height: label.rect.height * u), ctx)
+            }
             return
         }
         // Glass front: a lighter line under its lower edge, a grey rim, then black.
@@ -775,11 +807,12 @@ final class MetroSignView: ScreenSaverView {
         sheetWorded = model["worded"] as? Bool ?? false
         let options = model["options"] as? [[String: Any]] ?? []
         let checks = options.filter { $0["kind"] as? String == "check" }
-        let choices = options.filter { $0["kind"] as? String != "check" }
+        let texts = options.filter { $0["kind"] as? String == "text" }
+        let choices = options.filter { $0["kind"] as? String == "choice" }
 
         let credit = model["credit"] as? String ?? ""
         content.subviews.forEach { $0.removeFromSuperview() }
-        let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28 + (credit.isEmpty ? 0 : 38))
+        let height = CGFloat(76 + (4 + choices.count + texts.count) * 36 + checks.count * 28 + (credit.isEmpty ? 0 : 38))
         window.setContentSize(NSSize(width: 520, height: height))
         var y = height - 42
         func row(_ title: String, _ control: NSView) {
@@ -823,6 +856,14 @@ final class MetroSignView: ScreenSaverView {
             menu.selectItem(at: all.firstIndex(of: option["value"] as? String ?? "") ?? 0)
             row("\(option["label"] as? String ?? key):", menu)
             optionControls.append((key, menu, all))
+        }
+        for option in texts {
+            // A line of text typed in (Berlin's running text): kept as it is, with no list of values.
+            guard let key = option["key"] as? String else { continue }
+            let field = NSTextField(string: option["value"] as? String ?? "")
+            field.placeholderString = "none"
+            row("\(option["label"] as? String ?? key):", field)
+            optionControls.append((key, field, []))
         }
         for option in checks {
             guard let key = option["key"] as? String, let on = option["on"] as? String, let off = option["off"] as? String else { continue }
@@ -881,16 +922,21 @@ final class MetroSignView: ScreenSaverView {
         if shownDisplay == 0 { wordOptions() }
     }
 
-    /// A sign's choices can read differently from line to line (London's directions): puts the
-    /// shared station's line's wording on the menus already showing.
+    /// A sign's choices can differ from station to station: other words (London's directions) or
+    /// other choices (Berlin's platforms). Fills the menus already showing with the shared
+    /// station's, keeping what was chosen where it is still on the list.
     private func wordOptions() {
         guard sheetWorded, let api, let shared = placeChoices[0],
-              let labels = api.invokeMethod("wording", withArguments: [shownSign, shared.group])?.toDictionary() else { return }
-        for (key, control, values) in optionControls {
-            guard let menu = control as? NSPopUpButton, let worded = labels[key] as? [String: Any] else { continue }
-            for (index, value) in values.enumerated() {
-                if let title = worded[value] as? String { menu.item(at: index)?.title = title }
-            }
+              let lists = api.invokeMethod("wording", withArguments: [shownSign, shared.group, shared.station])?.toDictionary() else { return }
+        for index in optionControls.indices {
+            let (key, control, values) = optionControls[index]
+            guard let menu = control as? NSPopUpButton, let list = lists[key] as? [[String: Any]] else { continue }
+            let chosen = values.indices.contains(menu.indexOfSelectedItem) ? values[menu.indexOfSelectedItem] : ""
+            let next = list.compactMap { $0["value"] as? String }
+            menu.removeAllItems()
+            menu.addItems(withTitles: list.compactMap { $0["label"] as? String })
+            menu.selectItem(at: next.firstIndex(of: chosen) ?? 0)
+            optionControls[index].values = next
         }
     }
 
@@ -924,6 +970,10 @@ final class MetroSignView: ScreenSaverView {
             }
             var values: [String: String] = [:]
             for (key, control, list) in optionControls {
+                if let field = control as? NSTextField, list.isEmpty {
+                    values[key] = field.stringValue
+                    continue
+                }
                 let index = (control as? NSPopUpButton)?.indexOfSelectedItem ?? ((control as? NSButton)?.state == .on ? 1 : 0)
                 if list.indices.contains(index) { values[key] = list[index] }
             }

@@ -119,17 +119,18 @@ public sealed class SignLogic
     }
 
     /// <summary>
-    /// The labels of a sign's choices as they read for one of its groups (a line), by option key
-    /// and then by value: see wording() in saver/entry.js.
+    /// A sign's choices as they are for a station, by option key, each a list of values with their
+    /// labels: see wording() in saver/entry.js.
     /// </summary>
-    public Dictionary<string, Dictionary<string, string>> Wording(string sign, string group)
+    public Dictionary<string, List<(string Value, string Label)>> Wording(string sign, string group, string station)
     {
         _engine.SetValue("__sign", sign);
         _engine.SetValue("__group", group);
-        using var labels = JsonDocument.Parse(_engine.Evaluate("JSON.stringify(MetroSign.wording(__sign, __group))").AsString());
-        return labels.RootElement.EnumerateObject().ToDictionary(
+        _engine.SetValue("__station", station);
+        using var lists = JsonDocument.Parse(_engine.Evaluate("JSON.stringify(MetroSign.wording(__sign, __group, __station))").AsString());
+        return lists.RootElement.EnumerateObject().ToDictionary(
             option => option.Name,
-            option => option.Value.EnumerateObject().ToDictionary(choice => choice.Name, choice => choice.Value.GetString() ?? ""));
+            option => option.Value.EnumerateArray().Select(choice => (choice.GetProperty("value").GetString() ?? "", choice.GetProperty("label").GetString() ?? "")).ToList());
     }
 
     /// <summary>

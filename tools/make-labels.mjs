@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// Draws the words printed on the Berlin display's housing ("Linie", "Ziel", "Abfahrt",
+// "Gleis 1") into small pictures, once, so that the page and both screen savers can show the
+// same letters without each setting type its own way.
+//
+//   node tools/make-labels.mjs UPRIGHT.ttf ITALIC.ttf
+//
+// The typeface is not BVG's, which may not be used: any openly licensed humanist sans will do.
+// The pictures in the repository were drawn from Source Sans 3 Semibold and Semibold Italic
+// (Adobe; SIL Open Font License 1.1), from https://github.com/adobe-fonts/source-sans.
+// Needs Chrome, which does the drawing (set CHROME to its path if it is not found).
+//
+// It writes src/signs/berlin-ubahn/labels.js: for each word a picture of one bit per pixel, 8
+// pixels to an LED pitch, kept as runs.
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const [upright, italic] = process.argv.slice(2);
+if (!upright || !italic) {
+  console.error('usage: node tools/make-labels.mjs UPRIGHT.ttf ITALIC.ttf');
+  process.exit(2);
+}
+const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Google Chrome Dev.app/Contents/MacOS/Google Chrome Dev', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => path && existsSync(path));
+if (!chrome) {
+  console.error('Chrome not found; set CHROME to its path');
+  process.exit(2);
+}
+
+const SCALE = 8; // picture pixels per LED pitch
+// Each word, the face it is in, and how tall its capitals are in LED pitches (measured on the
+// photo of the display at Friedrichsfelde).
+const WORDS = [
+  ['linie', 'Linie', 'upright', 7.7],
+  ['ziel', 'Ziel', 'upright', 7.7],
+  ['abfahrt', 'Abfahrt', 'upright', 7.7],
+  ...[1, 2, 3, 4, 5, 6].map((n) => [`gleis${n}`, `Gleis ${n}`, 'italic', 7.3]),
+];
+
+const data = (path) => `data:font/ttf;base64,${readFileSync(path).toString('base64')}`;
+const page = `<!doctype html><meta charset="utf-8"><pre id="out"></pre><script>
+const WORDS = ${JSON.stringify(WORDS)}, SCALE = ${SCALE};
+(async () => {
+  const faces = { upright: new FontFace('label-upright', 'url(${data(upright)})'), italic: new FontFace('label-italic', 'url(${data(italic)})') };
+  for (const face of Object.values(faces)) document.fonts.add(await face.load());
+  const out = {};
+  for (const [key, text, face, capHeight] of WORDS) {
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.font = '1000px label-' + face;
+    const cap = probe.measureText('H').actualBoundingBoxAscent / 1000; // the capitals' height in ems
+    const size = (capHeight * SCALE) / cap;
+    probe.font = size + 'px label-' + face;
+    const m = probe.measureText(text);
+    const width = Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + 2;
+    const height = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) + 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    const g = canvas.getContext('2d');
+    g.font = probe.font; g.fillStyle = '#000';
+    g.fillText(text, 1 + m.actualBoundingBoxLeft, 1 + m.actualBoundingBoxAscent);
+    const pixels = g.getImageData(0, 0, width, height).data;
+    const rows = [];
+    for (let y = 0; y < height; y++) {
+      const runs = []; let lit = false, run = 0;
+      for (let x = 0; x < width; x++) {
+        const on = pixels[(y * width + x) * 4 + 3] > 127;
+        if (on === lit) run++; else { runs.push(run); run = 1; lit = on; }
+      }
+      runs.push(run);
+      rows.push(runs.join(' '));
+    }
+    // baseline: rows from the picture's top to the line the letters stand on
+    out[key] = { text, width, height, baseline: Math.round(1 + m.actualBoundingBoxAscent), runs: rows.join(',') };
+  }
+  document.getElementById('out').textContent = JSON.stringify(out);
+  document.title = 'done';
+})();
+</script>`;
+
+const dir = mkdtempSync(join(tmpdir(), 'metro-sign-labels-'));
+let labels;
+try {
+  const file = join(dir, 'labels.html');
+  writeFileSync(file, page);
+  const dom = execFileSync(chrome, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${join(dir, 'profile')}`, '--virtual-time-budget=5000', '--dump-dom', `file://${file}`], { encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
+  const found = dom.match(/<pre id="out">([^<]*)<\/pre>/);
+  if (!found || !found[1]) throw new Error('Chrome drew nothing');
+  labels = JSON.parse(found[1].replaceAll('&amp;', '&').replaceAll('&quot;', '"'));
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+const out = fileURLToPath(new URL('../src/signs/berlin-ubahn/labels.js', import.meta.url));
+writeFileSync(
+  out,
+  `// Generated by tools/make-labels.mjs. Do not edit by hand.
+//
+// The words printed on the display's housing, as pictures: ${SCALE} pixels to an LED pitch, one bit a
+// pixel. runs: each row's runs of pixels, dark first then lit by turns, rows separated by
+// commas. baseline: the row the letters stand on. Drawn from Source Sans 3 Semibold and
+// Semibold Italic (Adobe; SIL Open Font License 1.1): BVG's own typeface may not be used.
+export const LABEL_SCALE = ${SCALE};
+export const LABELS = {
+${Object.entries(labels).map(([key, label]) => `  ${key}: ${JSON.stringify(label)},`).join('\n')}
+};
+`,
+);
+console.log(Object.entries(labels).map(([key, l]) => `${key} ${l.width}×${l.height}`).join(', '));
