@@ -3,8 +3,9 @@
 //
 //   id, name            'moscow', 'Moscow Metro: Big Circle Line'
 //   options             the sign's settings, as data (see core/options.js)
-//   optionsFor?(group)  the same settings as they read for one of its groups (a line), where
-//                       that changes their wording: the same keys and values, other labels
+//   optionsFor?(group, station)  the same settings as they read for one of its groups (a line)
+//                       or stations, where that changes their wording or which choices there
+//                       are: London's directions by line, Berlin's platforms by station
 //   places()            what its chooser lists: [{ id, name, alt?, badge?, color, stations: [{ name, alt? }] }]
 //                       (badge: what is written on the group's colour, if not its id)
 //   pick(group, name)   what choosing a station sets: address names and their values
@@ -29,11 +30,12 @@
 //
 // Adding a city is adding a folder here and a line below.
 
+import { berlin } from './berlin-ubahn/index.js';
 import { moscow } from './moscow-bkl/index.js';
 import { london } from './london-tube/index.js';
 import { nyc } from './nyc-irt/index.js';
 
-export const SIGNS = [moscow, nyc, london];
+export const SIGNS = [moscow, nyc, london, berlin];
 
 /** The sign with that id, or the first one (Moscow). */
 export function signById(id) {

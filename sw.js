@@ -25,6 +25,7 @@ const FILES = [
   'src/core/layout.js',
   'src/core/led-renderer.js',
   'src/core/options.js',
+  'src/core/timetable.js',
   'src/favicon.js',
   'src/main.js',
   'src/picker.js',

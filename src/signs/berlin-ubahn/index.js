@@ -1,0 +1,241 @@
+// The Berlin U-Bahn's LED platform display (BVG's DAISY), as it read until 2024, as a sign
+// module. See src/signs/index.js for the shape every module has.
+
+import { BRIGHTNESS_OPTION, brightnessFrom, dim } from '../../core/color.js';
+import { optionValues } from '../../core/options.js';
+import { bold } from './fonts/text.js';
+import { LARGE, ORANGE, PAUSE, SMALL, describe, drawScreen, runSeconds } from './screens.js';
+import { ZONE, platformKey, servicesFor, simFor } from './sim.js';
+import { LINES } from './stations.js';
+
+const DEFAULT_LINE = 'U5';
+const DEFAULT_STATION = 'Friedrichsfelde'; // where the display that was measured hangs
+
+// The housing in LED pitches, from the frontal photo at Friedrichsfelde: a flat black box with
+// the matrix behind a window, hung from the ceiling.
+const POLES = 14; // the part of the two hangers that shows above the box
+const BEZEL = { left: 16, right: 16, top: 18, bottom: 19 };
+function housingFor(panel) {
+  const width = panel.width + BEZEL.left + BEZEL.right;
+  const height = panel.height + BEZEL.top + BEZEL.bottom;
+  return {
+    width,
+    height: height + POLES,
+    panel: { x: BEZEL.left, y: POLES + BEZEL.top },
+    front: { x: 0, y: POLES, width, height, radius: 1, color: '#1B1C1F' },
+    box: null,
+    mount: { kind: 'poles', x: [Math.round(width * 0.25), Math.round(width * 0.75)], width: 8 },
+    marks: null,
+    reflection: null,
+    windows: [{ x: 0, y: 0, width: panel.width, height: panel.height }],
+    // Round orange LEDs close together; the unlit ones show as a faint grid.
+    led: { gap: 0.22, corner: 0.5, unlit: '#3A2608', unlitAlpha: 0.5, back: '#070605', module: [16, 14] },
+  };
+}
+const HOUSINGS = { small: housingFor(SMALL), large: housingFor(LARGE) };
+
+const TRACKS = ['1', '2', '3', '4'];
+const lineById = (id) => LINES.find((line) => line.id === String(id ?? '').toUpperCase());
+const stationOf = (line, name) => line?.stations.find(([code, station]) => station === name || code === name);
+
+/** The platform setting; for a station, its own platforms with where their trains go. */
+function trackOption(station) {
+  const choices = station ? station[2].map(([track, towards]) => [track, `Gleis ${track}, towards ${towards}`]) : TRACKS.map((track) => [track, `Gleis ${track}`]);
+  return { key: 'track', kind: 'choice', label: 'Platform', default: '1', choices };
+}
+
+const DISPLAY = {
+  key: 'display',
+  kind: 'choice',
+  label: 'Display',
+  default: 'small',
+  choices: [
+    ['small', 'Small: one train and a running text, or two trains'],
+    ['large', 'Large: tall line numbers'],
+  ],
+};
+// What the last row says as it runs through. BVG's own notices are not copied: it is empty unless set.
+const TEXT = { key: 'text', kind: 'text', label: 'Running text', default: '', max: 160 };
+const BRIGHTNESS = { ...BRIGHTNESS_OPTION, parse: (value) => (Number(value) > 0 ? String(Math.round(brightnessFrom(value) * 100)) : null) };
+const OPTIONS = [trackOption(null), DISPLAY, TEXT, BRIGHTNESS];
+
+/** The settings as they read for a station: its platforms, each with where its trains go. */
+function optionsFor(group, stationName) {
+  return [trackOption(stationOf(lineById(group), stationName) ?? null), DISPLAY, TEXT, BRIGHTNESS];
+}
+
+function places() {
+  return LINES.map((line) => ({
+    id: line.id,
+    name: `${line.stations[0][1]} – ${line.stations.at(-1)[1]}`,
+    color: line.color,
+    stations: line.stations.map(([, name]) => ({ name })),
+  }));
+}
+
+function pick(groupId, stationName) {
+  const line = lineById(groupId);
+  return stationOf(line, stationName) ? { line: line.id, station: stationName } : null;
+}
+
+/** The line and station asked for (the station by name or by its code), or the default pair. */
+function stationFrom(raw) {
+  let line = lineById(raw.line);
+  let station = stationOf(line, raw.station);
+  if (!station && raw.station !== undefined) {
+    line = LINES.find((l) => stationOf(l, raw.station)); // a station given without its line, or with the wrong one
+    station = stationOf(line, raw.station);
+  }
+  if (!station) {
+    line = lineById(DEFAULT_LINE) ?? LINES[0];
+    station = stationOf(line, DEFAULT_STATION) ?? line.stations[0];
+  }
+  return { line, code: station[0], name: station[1], tracks: station[2].map(([track]) => track) };
+}
+
+/** The trains a frozen sign shows: the platform's own destinations, busiest first, the first due in `first` seconds. */
+function fixedTrains(line, services, first) {
+  if (!services.length) return [];
+  return [0, 290, 590].map((gap, i) => ({ line, destination: services[i % services.length].train.destination, seconds: first + gap }));
+}
+
+/** The tab icon's cells: a block of lit LEDs with the line's figure left dark in it (0 outside, 1 lit, 2 dark). */
+function badgeCells(line) {
+  const size = 14;
+  const glyph = bold.glyph(line.id[1]);
+  const left = Math.floor((size - glyph.width) / 2);
+  const rows = [];
+  for (let y = 0; y < size; y++) {
+    const row = [];
+    for (let x = 0; x < size; x++) row.push(glyph.rows[y - 2]?.[x - left] === '#' ? 2 : 1);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/**
+ * A sign showing what `raw` asks for: { line, station } (the station by name), the options
+ * above, and for testing:
+ *   fixed: 'MM:SS' freezes the next train that far away, 'none' has it coming in, and
+ *          'closed' shows the display with no trains (as while the U-Bahn is shut).
+ */
+function create(raw = {}) {
+  let values = null;
+  let station = null;
+  let track = '1';
+  let platform = '';
+  let colors = [];
+  let fixed = null;
+  let sim = null;
+  let live = null; // { trains: [{ destination, due }], at }: departures fetched at `at` (epoch seconds)
+
+  function apply(next) {
+    raw = next;
+    values = optionValues(OPTIONS, raw);
+    station = stationFrom(raw);
+    // A platform the station does not have is its first one.
+    track = station.tracks.includes(values.track) ? values.track : station.tracks[0];
+    values.track = track;
+    const key = platformKey(station.line.id, station.code, track);
+    colors = [null, dim(ORANGE, brightnessFrom(values.brightness))];
+    const services = servicesFor(station.line.id, station.code, track);
+    const text = typeof raw.fixed === 'string' ? raw.fixed : '';
+    fixed = null;
+    if (text === 'closed') fixed = [];
+    else if (text === 'none') fixed = fixedTrains(station.line.id, services, 0);
+    else if (text.includes(':')) fixed = fixedTrains(station.line.id, services, Number(text.split(':')[0]) * 60 + Number(text.split(':')[1]));
+    if (key !== platform) {
+      sim = simFor(station.line.id, station.code, track);
+      live = null;
+    }
+    platform = key;
+  }
+  apply(raw);
+
+  const LIVE_FOR = 120; // seconds a fetched answer is shown for
+  const isLive = (nowMs) => !fixed && live !== null && live.trains.length > 0 && Math.floor(nowMs / 1000) - live.at <= LIVE_FOR;
+
+  function trainsAt(nowMs) {
+    if (fixed) return fixed;
+    if (!isLive(nowMs)) return sim.trains(nowMs).map((t) => ({ line: station.line.id, ...t }));
+    const now = Math.floor(nowMs / 1000);
+    return live.trains.filter((t) => t.due > now - 20).map((t) => ({ line: t.line, destination: t.destination, seconds: Math.max(0, t.due - now) }));
+  }
+
+  return {
+    get panel() {
+      return values.display === 'large' ? LARGE : SMALL;
+    },
+    get housing() {
+      return HOUSINGS[values.display];
+    },
+    apply,
+    get values() {
+      return values;
+    },
+    get place() {
+      return { group: station.line.id, station: station.name };
+    },
+    get title() {
+      return station.name;
+    },
+    get badge() {
+      return { cells: badgeCells(station.line), color: colors[1] };
+    },
+    get palette() {
+      return colors;
+    },
+    /** The platform this sign hangs over, as 'U5/100003/2'; its line's id, its station's code and its track. */
+    get platforms() {
+      return [platform];
+    },
+    get line() {
+      return station.line.id;
+    },
+    get code() {
+      return station.code;
+    },
+    get track() {
+      return track;
+    },
+    get frozen() {
+      return fixed !== null;
+    },
+    /** Departures for the platform, fetched at `at` (epoch seconds): [{ line, destination, due }]; null to forget them. */
+    setTrains(trains, at) {
+      live = trains ? { trains, at } : null;
+    },
+    isLive,
+    /** still: nothing may move, so the running text is left out. */
+    frame(fb, nowMs, still = false) {
+      const text = still ? '' : values.text;
+      // A running text runs through, then leaves its place to the second train for a while.
+      let run = null;
+      if (text) {
+        const length = runSeconds(values.display, text);
+        const into = (nowMs / 1000) % (length + PAUSE);
+        if (into < length) run = into;
+      }
+      const view = { size: values.display, trains: trainsAt(nowMs), blink: Math.floor(nowMs / 1000) % 2 === 0, text, run };
+      drawScreen(fb, view);
+      return { sliding: run !== null, text: describe(view), lang: 'de' };
+    },
+  };
+}
+
+export const berlin = {
+  id: 'berlin',
+  name: 'Berlin U-Bahn: platform display',
+  groupLabel: 'Line',
+  placeParams: ['line', 'station'],
+  placeAnchor: 'station',
+  defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },
+  // VBB's data is under CC BY 4.0, which asks that its source be named.
+  credit: 'Timetable data: VBB Verkehrsverbund Berlin-Brandenburg, CC BY 4.0.',
+  options: OPTIONS,
+  optionsFor,
+  places,
+  pick,
+  create,
+  zone: ZONE,
+};

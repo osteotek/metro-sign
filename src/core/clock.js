@@ -28,6 +28,11 @@ const ZONES = {
     const year = new Date(sec * 1000).getUTCFullYear();
     return sec >= lastSunday(year, 3, 1) && sec < lastSunday(year, 10, 1) ? 3600 : 0;
   },
+  // Central European time: London's rule, an hour ahead (the change is at 1:00 UTC there too).
+  'Europe/Berlin': (sec) => {
+    const year = new Date(sec * 1000).getUTCFullYear();
+    return sec >= lastSunday(year, 3, 1) && sec < lastSunday(year, 10, 1) ? 7200 : 3600;
+  },
 };
 
 export const knownZone = (zone) => zone in ZONES;
