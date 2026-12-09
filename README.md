@@ -344,6 +344,7 @@ tests/                   node --test tests/
 tools/                   photo sampling, renderer comparison, bundling, icons, data and release scripts
 reference/<city>/        where each city's reference photos came from (the photos themselves stay local)
 PLAN.md, PLAN-cities.md, PLAN-london.md   measurements and the plans this was built from
+PLAN-berlin.md           a plan for the Berlin U-Bahn's displays, not built
 ```
 
 ## Adding a sign
