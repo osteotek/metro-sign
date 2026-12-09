@@ -84,7 +84,7 @@ What it settles (frame strips in `analysis/`):
 
 - **The arriving train's destination blinks:** one second lit, one second dark (five frames each at five frames a second), while the line number and the second line stay lit and its time is blank.
 - **A train's place can have two lines:** the destination over a remark (`Kurzzug hält mittig`), beside a line number as tall as both.
-- **The running text** moves about nine letters a second and takes the lower train's place; when it has run through, the second train is shown there (`in 2 min`).
+- **The running text** moves about nine letters a second (timed again for the build: 91 letters passed in 11 seconds and 127 in 15, 8.3 a second, 45 columns in a face 5.5 columns to the letter) and takes the lower train's place; when it has run through, the second train is shown there (`in 2 min`).
 - At 1:06 the same display says `Bitte nicht einsteigen`.
 
 Looked at and not kept: [Berlin U-Bahnhof Tempelhof lub 2026-02-25.webm](https://commons.wikimedia.org/wiki/File:Berlin_U-Bahnhof_Tempelhof_lub_2026-02-25.webm) (no display close enough to read). Not looked at: a 23-minute film by RMTransit and two 320 × 240 clips from 2006.

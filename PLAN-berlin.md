@@ -168,3 +168,53 @@ What the current shape does not cover:
 - **The large display's exact matrix** and where its rows start: milestone 1.
 - **The clock's minute hand:** stepping or creeping is not known (section 1); and the hour hand and the small display's clock box are still to be measured.
 - **Which side the clock is on by default:** left, as in three of the five photos that show one.
+
+## 7. Status
+
+Built on the branch `berlin`, by the owner's three decisions: **the printed words stay on the box**, **live departures are a setting that needs no key**, and **the design is the one in use until 2024** (`in 1 min`).
+
+### What was built
+
+- **Milestones 1 to 10**, on the page and in both screen savers: the small display (192 × 28) and the large one (192 × 56); a train's row; the blinking destination of a train coming in; the box with `Linie`, `Ziel`, `Abfahrt` and `Gleis N`; the analogue clock on the left, on the right or left off; a running text typed into a setting; simulated trains from VBB's timetable; live departures from `v6.bvg.transport.rest`, on the page and in the savers.
+- **Settings that follow the station:** the platform list is the chosen station's own (`Gleis 1, towards Hönow`), in the chooser and in both savers' dialogs.
+- **New in the shared code:** a housing can have printed labels (one-bit pictures) and an analogue clock (shapes to fill); a setting can be a line of text; a setting's choices can depend on the station; `src/core/timetable.js` holds what London's and Berlin's simulators share.
+
+### What the measurements came to
+
+| What | Planned | Measured |
+|---|---|---|
+| Small matrix | 192 × 28 | **192 × 28**, counted by `tools/sample-lattice.py` (every lit LED found and fitted to a grid) |
+| Large matrix | about 192 × 56 | **192 wide**; a train's place **28 rows**, so 56 |
+| Row on the small display | starts two rows down | the destination's capitals in rows 2 to 11, the line number in rows 1 to 11 (it is **11 tall**, not 10); the second train **14 rows** below |
+| Columns | number 0 to 17, destination from 30, time at the right | number 0 to 17, destination from **30**, `in` from **148**, the minutes ending at **170**, `min` in **175 to 191** |
+| Large line number | 8 × 16, strokes 3 | **8 × 16**, strokes 3 (`U` and `5` sampled) |
+| Running text's speed | about nine letters a second | **45 columns a second** (91 letters in 11 seconds, 127 in 15); after a pass the row is the second train's for **10 seconds** |
+| Blink | a second lit, a second dark | the same |
+| Clock beside the small display | to be measured | not measured: the large display's (a box 114 pitches wide, the dial's radius 35) made smaller in proportion to the lower box, **74 wide, radius 23** |
+| Hour hand | to be measured on Museumsinsel's photo | not resolved there either: **0.6 of the radius, 0.13 wide**, an estimate |
+
+The drawn row for the Friedrichsfelde screen equals the sampled one LED for LED; `tests/berlin.test.mjs` compares them. The lamp's reflection spoils the middle of that photo's row, so the letters there were taken from the Alexanderplatz sample.
+
+### The open points, as they were settled
+
+- **Live source:** `transport.rest`, in the savers too (the owner's decision). The status line and the setting both say it is unofficial; when it does not answer or lists nothing for the platform, the sign simulates. An answer is shown for two minutes at most.
+- **Which design:** until 2024 only (the owner's decision). The present one (`1'`, symbols) is not built.
+- **The labels' typeface:** Source Sans 3 Semibold and Semibold Italic (Adobe; SIL Open Font License 1.1), drawn once into pictures by `tools/make-labels.mjs`.
+- **The timetable's week:** the first whole week of the feed, 15 to 20 December 2026. A week in mid-2027, tried first, lacked parts of lines.
+- **U6:** its northern end is shut for works in that timetable, so the sign has it to Kurt-Schumacher-Platz.
+- **The clock's side:** left by default.
+
+### Not built, and why
+
+- **A train's second line** (`Kurzzug hält vorn`): the GTFS does not say which trains are short. The large display's train therefore has one line, and the thin face is used only by running texts.
+- **The wheelchair symbol**, and `Bitte nicht einsteigen`.
+- **The present design** of 2024.
+- **Milestone 11:** the concourse display with its arrows, and the daylight display's face.
+- **Still unknown:** what the display shows with no trains (an empty matrix here); whether the clock's minute hand steps or creeps (it steps); the running text's exact letters (the common 5 × 7 face, its strokes doubled on the small display).
+
+### Checked
+
+- **Tests:** 105 pass, Berlin's among them (`tests/berlin.test.mjs`): the sampled row, the layout of both sizes, the blink, the running text's timing, the clock's hands in winter and summer and over midnight, the timetable's first and last trains, the feed's reading.
+- **Three renderers:** `tools/compare-renderers.mjs` draws `berlin` and `berlin-large` with the page, the Mac saver and the Windows renderer, and they agree; the Moscow and New York frames are unchanged to the byte.
+- **Live:** the page's rows against the service's answer at the same moment at Alexanderplatz (U5), Mehringdamm (U7) and Zoologischer Garten (U2); the Mac saver in its sandbox and the Windows saver's own code each fetched real departures.
+- **Windows:** the shell test has Berlin rounds: the dialog (platforms follow the station, a typed text), the full screen against the renderer's picture, the clock a minute later, and live departures served by the test.

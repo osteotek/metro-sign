@@ -1,16 +1,17 @@
 # Metro signs
 
-**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc) · [the London one](https://osteotek.github.io/metro-sign/?sign=london)
+**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc) · [the London one](https://osteotek.github.io/metro-sign/?sign=london) · [the Berlin one](https://osteotek.github.io/metro-sign/?sign=berlin)
 
 ![The sign showing a countdown to the next train towards Народное Ополчение](docs/screenshot.png)
 
-Platform signs of metro systems, redrawn LED by LED as a web page and as screen savers for macOS and Windows. Three so far:
+Platform signs of metro systems, redrawn LED by LED as a web page and as screen savers for macOS and Windows. Four so far:
 
 - **Moscow Metro**: the countdown board of the Bolshaya Koltsevaya Line, a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
 - **New York City Subway**: the LED countdown clock of the numbered lines, a 176 × 32 matrix with the next trains, their route bullets and the minutes to each; also the four-row board at fare control and the L line's own sign. [More below](#the-new-york-sign).
 - **London Underground**: the amber dot-matrix "next train" indicator, a 256 × 32 matrix with three trains and a clock under them, for any station on the eleven lines; also three other indicators of the same make. [More below](#the-london-sign). Powered by TfL Open Data.
+- **Berlin U-Bahn**: the orange LED display over the platforms (BVG's DAISY), a 192 × 28 matrix with the next trains and a running text, in its black box with the printed words and an analogue clock beside it; also the taller display of the big stations. [More below](#the-berlin-sign).
 
-Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Live data is a setting, off by default: in New York the MTA's arrival times and in London TfL's, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
+Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Live data is a setting, off by default: in New York the MTA's arrival times, in London TfL's and in Berlin departures from an unofficial service, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
 
 Each sign is one folder under `src/signs/`, and the page and both screen savers know nothing about any one of them, so another city is another folder ([how](#adding-a-sign)).
 
@@ -22,9 +23,9 @@ The page uses ES modules, so it has to be served over HTTP rather than opened as
 node server.mjs
 ```
 
-Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York, <http://127.0.0.1:8137/?sign=london> for London). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works; only Moscow's live car loads need `server.mjs`.
+Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York, <http://127.0.0.1:8137/?sign=london> for London, <http://127.0.0.1:8137/?sign=berlin> for Berlin). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works; only Moscow's live car loads need `server.mjs`.
 
-To change sign, open the chooser (the hidden button at the middle of the sign's lower edge) and pick it under Settings, or put `?sign=nyc`, `?sign=london` or `?sign=moscow` in the address. Each sign keeps its own station and settings, and the page remembers which one was open last.
+To change sign, open the chooser (the hidden button at the middle of the sign's lower edge) and pick it under Settings, or put `?sign=nyc`, `?sign=london`, `?sign=berlin` or `?sign=moscow` in the address. Each sign keeps its own station and settings, and the page remembers which one was open last.
 
 ## Live car loads (Moscow)
 
@@ -181,6 +182,50 @@ The stations, the timetable figures and the live arrivals are Transport for Lond
 
 The stations and figures are generated from TfL's API (`node tools/build-london.mjs CACHE_FOLDER`, asked on 9 December 2026; about 800 requests, a second apart, kept in the cache folder).
 
+## The Berlin sign
+
+![The Berlin sign at Friedrichsfelde: two trains to Hauptbahnhof, the printed words on the box, and the clock on its left](docs/screenshot-berlin.png)
+
+<http://127.0.0.1:8137/?sign=berlin>
+
+The LED display that hangs over the platforms of the Berlin U-Bahn, part of BVG's passenger information system DAISY, as it read until 2024 and as sampled from photos in which every LED shows (`reference/berlin/SOURCES.md`, and `PLAN-berlin.md` for the measurements):
+
+- **Each train:** its line, where it is going, and `in 3 min`.
+- **A train coming in** has no time, and its destination blinks: a second lit, a second dark.
+- **With no trains**, as on weeknights between about one and four, the matrix is empty.
+- **Printed on the box**, not lit: `Linie`, `Ziel` and `Abfahrt` over their columns, and the platform's `Gleis` number under the matrix.
+- **An analogue clock** in a box of its own beside the display, as many have: a white dial with black bars and two hands, in Berlin's time, the hands stepping on the minute.
+- **Settings:** simulated or live departures; the platform, listed for the chosen station with where its trains go; the size of display; the clock on the left, on the right or left off; a running text; brightness.
+- **The large display** of the big stations is twice as tall: line numbers 16 LEDs high, each train in a place of 28 rows.
+- **A running text** is whatever you type into its setting: it runs through the last row at the speed timed on a video, then leaves the row to the second train for ten seconds, and runs again. It is empty unless set: BVG's own notices are not copied.
+
+Open the chooser from the middle of the sign's lower edge. It lists the nine lines with their stations, 167 of them (U6 without its northern end, which is shut for works in the timetable used).
+
+**Simulated trains** come as far apart as VBB's timetable has them from that platform at that hour and on that kind of day; the U-Bahn stops on weeknights and runs through Friday and Saturday nights, and so does the sign.
+
+### Live departures
+
+Set **Departures** to "Live, from transport.rest (unofficial)" in the chooser's Settings, or add `live=1` to the address. Every 30 seconds the page then asks `v6.bvg.transport.rest` for the station's U-Bahn departures (about 15 KB) and shows the chosen platform's. The screen savers have the same setting.
+
+- **This source is unofficial.** It is run by a volunteer and wraps the API of BVG's own app. It needs no key, may be read from any page, allows 100 requests a minute (this makes two), states no terms and makes no promise to stay. It is used, by the owner's choice, because nothing official works without a key: VBB's departures API gives one on request, and its open realtime feed was empty when tried on 10 December 2026.
+- **If it does not answer, or lists nothing for the platform, the sign simulates,** and the status line says which it is showing. An answer is shown for two minutes at most.
+
+### Terms
+
+The stations, platforms and timetable figures are from the timetable of the Verkehrsverbund Berlin-Brandenburg (GTFS), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): **Timetable data: VBB Verkehrsverbund Berlin-Brandenburg, CC BY 4.0.** The same line is shown in the chooser and in both screen savers' settings. This project is not BVG's or VBB's, uses neither's logo, and does not use BVG's typeface: the words printed on the box are set in Source Sans 3 (Adobe; SIL Open Font License 1.1) and kept as pictures (`tools/make-labels.mjs`).
+
+### How faithful it is
+
+- **The matrix is counted, not estimated.** `tools/sample-lattice.py` finds every lit LED in a photo and the grid they lie on; for the display at Friedrichsfelde it found 192 columns and 28 rows, the text reaching from the first column to the last. The large display at Alexanderplatz gave 192 columns too, and a train's place of 28 rows.
+- **The letters** `A H U`, `1 2 5`, `a b c e f g h i l m n o p r s t u v w x z` and the hyphen are copied from those samples; most occur several times and came out the same each time. The line numbers' `U` and `5` are sampled in both sizes. The rest are drawn to match. The drawn row for the photographed screen equals the sampled one LED for LED (a test compares them).
+- **Timing is from a video** of a display at Alexanderplatz in 2015: the blinking, and the running text's 45 columns a second.
+- **The clock's** dial, marks and minute hand are measured on a frontal photo at Bundestag; its hour hand lies under the minute hand there, so its length is an estimate. Whether the minute hand steps or creeps is not known; it steps.
+- **The running text's face** is not resolved by any photo: on the small display it is the common 5 × 7 letters with their strokes doubled, which is how tall and heavy the photo shows it.
+- **Left out:** the second line under a train (`Kurzzug hält vorn`), because the timetable does not say which trains are short; the wheelchair symbol; `Bitte nicht einsteigen`; the design in use since 2024 (`1'` for `in 1 min`), by the owner's choice; the concourse displays with their arrows; and the daylight displays of the stations above ground.
+- **The box** is the one at Friedrichsfelde in its proportions; its hangers and the maker's name are not copied.
+
+The stations and figures are generated from VBB's GTFS (`node tools/build-berlin.mjs GTFS_FOLDER`, downloaded on 10 December 2026; its first whole week is taken, Tuesday 15 December standing for Monday to Thursday, then the Friday, Saturday and Sunday).
+
 ## macOS screen saver
 
 A built copy is on the [releases page](https://github.com/osteotek/metro-sign/releases/latest) (`MetroSign-macOS.zip`).
@@ -219,6 +264,7 @@ Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Sett
 - **Settings (no arguments, and `/c`):** choices made in the dialog are stored on OK, shown the next time it opens, and left alone on Cancel. Choosing the New York sign lays the dialog out again with its lines, stations and settings, and they are stored beside the Moscow ones.
 - **Another sign:** with the New York sign stored, the full-screen picture matches the renderer's for that sign, in its own housing.
 - **Live arrivals:** with that setting on and a feed served by the test itself, the saver fetches the feed and the screen shows the feed's trains.
+- **A fourth sign:** choosing Berlin lists the chosen station's platforms, and again when another station is chosen; a running text is typed in; the full-screen picture matches the renderer's, printed words, clock and all; a minute later only the clock's hands have changed; and with live departures on and an answer served by the test, the screen shows that answer's trains.
 - **A third sign:** choosing London words its direction for the Central line, and again for the Northern line when that is chosen; the dialog credits TfL's data; the full-screen picture matches the renderer's, box, windows and all; and with live arrivals on and TfL's answer served by the test, the screen shows that answer's trains.
 - **Preview (`/p`):** the sign is drawn inside another program's window, ignores keys and clicks, and ends when that window closes. (The first run of this check found that the preview never appeared in its box; that is fixed.)
 
@@ -275,6 +321,17 @@ All of these work as URL parameters; those marked with a sign belong to it alone
 | `direction` | `outbound` | Which way the trains go, in the words of TfL's data: `outbound` or `inbound`. The chooser names them for the line (eastbound, northbound, …) |
 | `kind` | `three` | The indicator: `three` (Mile End), `small` (Northwood's 5 × 7 letters), `two` (the Northern line's two rows), `central` (the Central line's, in orange and green) |
 
+**Berlin** (`sign=berlin`), for example `/?sign=berlin&line=U8&station=Alexanderplatz&track=2&display=large&clock=right`:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `line` | `U5` | The line: `U1` to `U9` |
+| `station` | `Friedrichsfelde` | The station the sign hangs at, by name |
+| `track` | `1` | The platform's `Gleis` number; one the station does not have is its first |
+| `display` | `small` | `large` for the taller display with tall line numbers |
+| `clock` | `left` | The analogue clock beside the display: `left`, `right` or `none` |
+| `text` | — | A running text for the last row |
+
 **Moscow**, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`. `headway`, `hours`, `brightness`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings.
 
 | Parameter | Default | Meaning |
@@ -312,7 +369,10 @@ src/core/                what every sign uses:
   led-renderer.js          framebuffer → canvas dots and bloom
   layout.js                how many pixels each LED gets on a given screen
   clock.js                 local time in each city, by arithmetic
-  arrival-sim.js           simulated trains for a platform with several services (New York, London)
+  arrival-sim.js           simulated trains for a platform with several services (New York, London, Berlin)
+  timetable.js             timetable figures by band of the day, with first and last trains (London, Berlin)
+  analog-clock.js          a station clock's marks and hands as shapes; picture.js: printed words as pictures
+  utf8.js, base64.js       reading what a saver's host fetched
   color.js, options.js     brightness; settings described as data
 src/signs/index.js       the list of signs, and the shape every one has
 src/signs/moscow-bkl/    the Moscow sign:
@@ -338,22 +398,30 @@ src/signs/london-tube/   the London sign:
   feed.js, live.js         reads TfL's arrivals; live arrivals (the page only)
   names.js                 station names as the indicators have them
   fonts/text.js            the Mile End letters, Northwood's 5 × 7, the Central line's, the clock's figures
+src/signs/berlin-ubahn/  the Berlin sign:
+  index.js                 the module: the box with its printed words and clock, settings, stations
+  screens.js               a train's row, the two sizes of display, the running text
+  sim.js                   trains from the timetable figures
+  schedule.js, stations.js generated by tools/build-berlin.mjs from VBB's GTFS
+  labels.js                the printed words as pictures, generated by tools/make-labels.mjs
+  feed.js, live.js         departures from transport.rest; live departures (the page only)
+  names.js                 station names as the displays have them
+  fonts/text.js            the text face, the line numbers in two sizes, the thin face
 saver/                   macOS screen saver: Swift view, the savers' JS entry point, build script
 windows/                 Windows screen saver: core (logic + renderer), the .scr program, a test renderer, a test that runs the .scr on Windows
 tests/                   node --test tests/
 tools/                   photo sampling, renderer comparison, bundling, icons, data and release scripts
 reference/<city>/        where each city's reference photos came from (the photos themselves stay local)
-PLAN.md, PLAN-cities.md, PLAN-london.md   measurements and the plans this was built from
-PLAN-berlin.md           a plan for the Berlin U-Bahn's displays, not built
+PLAN.md, PLAN-cities.md, PLAN-london.md, PLAN-berlin.md   measurements and the plans this was built from
 ```
 
 ## Adding a sign
 
 A sign is a folder under `src/signs/` whose `index.js` exports one object, listed in `src/signs/index.js`. That file's header describes the shape; in short the module provides:
 
-- **`options`**, its settings as data. The page's Settings panel and both screen savers' dialogs are built from this list. Where a setting reads differently from line to line (London's directions), `optionsFor(line)` gives the same list in that line's words.
+- **`options`**, its settings as data. The page's Settings panel and both screen savers' dialogs are built from this list. Where a setting reads differently from line to line (London's directions) or has other choices from station to station (Berlin's platforms), `optionsFor(line, station)` gives the list for that place. A setting can also be a line of text to type (`kind: 'text'`).
 - **`places()`**, the lines and stations its chooser offers, and `pick()`, what choosing one sets.
-- **`create(raw)`**, a sign for some settings, with its `panel` size, its `palette`, a `frame(fb, nowMs)` that draws the LED matrix, and its **`housing`**: the box around the matrix as data in LED pitches (front, corner radius, mount, reflections, how big and round the LEDs are; a painted face instead of black glass, and the windows in which the matrix has LEDs, where it does not have them everywhere). The page, the Mac saver and the Windows saver each draw the housing from that description.
+- **`create(raw)`**, a sign for some settings, with its `panel` size, its `palette`, a `frame(fb, nowMs)` that draws the LED matrix, and its **`housing`**: the box around the matrix as data in LED pitches (front, corner radius, mount, reflections, how big and round the LEDs are; a painted face instead of black glass; the windows in which the matrix has LEDs, where it does not have them everywhere; words printed on the box, as small pictures; and an analogue clock, as shapes to fill, whose hands a sign's `frame()` gives). The page, the Mac saver and the Windows saver each draw the housing from that description.
 
 Nothing outside the folder needs to change except the list, the page's table of live-data loaders if the sign has one, and `tools/compare-renderers.mjs`, which should render the new sign from all three.
 
@@ -391,4 +459,4 @@ Not built: the two-train layout for stations on the fork section, described in t
 
 ## Licence
 
-[MIT](LICENSE). The station list in `src/signs/moscow-bkl/stations.js` is derived from Wikipedia and stays under CC BY-SA 4.0. The London stations and timetable figures in `src/signs/london-tube/` are derived from Transport for London's open data: Powered by TfL Open Data; contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019].
+[MIT](LICENSE). The station list in `src/signs/moscow-bkl/stations.js` is derived from Wikipedia and stays under CC BY-SA 4.0. The London stations and timetable figures in `src/signs/london-tube/` are derived from Transport for London's open data: Powered by TfL Open Data; contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019]. The Berlin stations and timetable figures in `src/signs/berlin-ubahn/` are derived from VBB's timetable: VBB Verkehrsverbund Berlin-Brandenburg, CC BY 4.0. The label pictures there are drawn from Source Sans 3 (SIL Open Font License 1.1).
