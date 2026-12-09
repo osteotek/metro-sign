@@ -122,7 +122,7 @@ Trains are simulated unless you ask otherwise. To see the MTA's own arrival time
 - **No promise.** The times are the MTA's predictions; they may not be accurate, complete or timely, and the MTA does not endorse or license this project.
 - **Where this departs from those terms.** They ask that an app fetch the data to a server of its own and serve its users from there, not straight from the MTA's servers. This page reads the feed directly, by the owner's choice: that is what makes live arrivals work without a server.
 
-**In the screen savers** the same choice is in their settings (Arrivals: simulated, or live from the MTA), off by default. With it on, the saver itself fetches the feed every 30 seconds, on macOS and on Windows alike, and falls back to simulated trains whenever it gets no answer. Checked by running both savers' fetching against the real feed outside the system's screen saver; macOS runs savers in a sandbox, which does allow outgoing connections, but nobody has watched this one fetch under it.
+**In the screen savers** the same choice is in their settings (Arrivals: simulated, or live from the MTA), off by default. With it on, the saver itself fetches the feed every 30 seconds, on macOS and on Windows alike, and falls back to simulated trains whenever it gets no answer. How that is checked: on macOS the system runs savers in a sandbox, so `saver/sandbox-test.sh` runs the built saver in a process signed with the same sandbox entitlements as the system's host and has it fetch the real feed: it does, and with the network entitlement taken away it cannot, and carries on simulating. On Windows the release workflow runs the packaged saver full screen against a feed served from the test's own machine and compares the screen with the feed's trains. Neither is the saver seen fetching under the system's own screen saver.
 
 ### How faithful it is
 
@@ -173,6 +173,7 @@ Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Sett
 - **Full screen (`/s`):** the window covers the screen above everything else, and a picture of the screen matches what the renderer draws, pixel for pixel, with nothing stored and with a chosen station. It leaves on a key press and on a mouse movement, and stays for a wobble of a few pixels.
 - **Settings (no arguments, and `/c`):** choices made in the dialog are stored on OK, shown the next time it opens, and left alone on Cancel. Choosing the New York sign lays the dialog out again with its lines, stations and settings, and they are stored beside the Moscow ones.
 - **Another sign:** with the New York sign stored, the full-screen picture matches the renderer's for that sign, in its own housing.
+- **Live arrivals:** with that setting on and a feed served by the test itself, the saver fetches the feed and the screen shows the feed's trains.
 - **Preview (`/p`):** the sign is drawn inside another program's window, ignores keys and clicks, and ends when that window closes. (The first run of this check found that the preview never appeared in its box; that is fixed.)
 
 To run the same checks on a PC: `dotnet run --project windows/MetroSign.ShellTest -c Release -- windows\build\MetroSign.scr`. It clears the saver's stored settings for the run and puts them back.

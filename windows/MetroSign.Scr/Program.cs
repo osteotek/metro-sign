@@ -96,8 +96,9 @@ internal static class Program
 }
 
 /// <summary>
-/// For the test that runs the saver on Windows (windows/MetroSign.ShellTest): two environment
-/// variables freeze what the sign shows, so a picture of the screen can be checked.
+/// For the test that runs the saver on Windows (windows/MetroSign.ShellTest): environment
+/// variables that freeze what the sign shows, so a picture of the screen can be checked, and
+/// that say where its live data comes from.
 /// </summary>
 internal static class TestHooks
 {
@@ -109,6 +110,10 @@ internal static class TestHooks
     public static readonly DateTimeOffset? Moment =
         DateTimeOffset.TryParse(Environment.GetEnvironmentVariable("METROSIGN_AT"), System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal, out var moment) ? moment : null;
+
+    /// <summary>METROSIGN_FEED: an address to fetch live data from instead of the sign's own, so a test can stand in for it.</summary>
+    public static readonly string? Feed =
+        Environment.GetEnvironmentVariable("METROSIGN_FEED") is { Length: > 0 } feed ? feed : null;
 }
 
 /// <summary>The saver's settings, kept as text values under one key in HKEY_CURRENT_USER.</summary>

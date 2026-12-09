@@ -12,6 +12,8 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using MetroSign;
@@ -166,6 +168,34 @@ try
         FullScreen("full-screen-new-york", "02:48", (window, _) => Native.PostMessage(window, Native.WmKeyDown, 0x20, 0));
     });
 
+    Check("full screen with live arrivals: the saver fetches the feed itself and shows its trains", () =>
+    {
+        // A feed of its own making stands in for the MTA's: three trains for Bleecker St, uptown.
+        var moment = DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+        var body = Feed(moment, [("6", [("636N", moment + 60), ("637N", moment + 150), ("601N", moment + 3000)]),
+                                 ("5", [("637N", moment + 400), ("501N", moment + 2500)]),
+                                 ("6X", [("640N", moment + 100), ("637N", moment + 700), ("601N", moment + 2900)])]);
+        var stored = new Dictionary<string, string>(Stored()) { ["Nyc.line"] = "6", ["Nyc.station"] = "Bleecker St", ["Nyc.direction"] = "N", ["Nyc.live"] = "1" };
+        Store(stored);
+        using var server = new FeedServer(body);
+        using var expected = Reference(stored, null, screen.Size, body);
+        using var process = Start("/s", feed: server.Url);
+        try
+        {
+            WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => RectOf(w) == screen), "a window covering the screen", process);
+            // Until the feed arrives the sign shows made-up trains; the picture matches only once it has.
+            ExpectPicture("full-screen-live", screen, expected, 1, process);
+            Expect(server.Requests >= 1, "the saver never asked for the feed");
+            Native.PostMessage(Windows(process.Id).First(w => RectOf(w) == screen), Native.WmKeyDown, 0x20, 0);
+            ExpectExit(process);
+        }
+        finally
+        {
+            Stop(process);
+        }
+        Console.WriteLine($"      the saver asked for the feed {server.Requests} time(s)");
+    });
+
     Check("nothing went wrong on the way: no MetroSign.log", () =>
         Expect(!File.Exists(logFile), File.Exists(logFile) ? "the saver logged:\n" + File.ReadAllText(logFile) : ""));
 }
@@ -201,13 +231,21 @@ void Check(string name, Action check)
     }
 }
 
-/// <summary>Starts the saver; with a countdown, the sign is frozen at that countdown and at Moment.</summary>
-Process Start(string arguments, string? countdown = null)
+/// <summary>
+/// Starts the saver; with a countdown, the sign is frozen at that countdown and at Moment; with a
+/// feed, its clock stands at Moment and its live data comes from that address.
+/// </summary>
+Process Start(string arguments, string? countdown = null, string? feed = null)
 {
     var info = new ProcessStartInfo(saver, arguments) { UseShellExecute = false };
     if (countdown is not null)
     {
         info.Environment["METROSIGN_FIXED"] = countdown;
+        info.Environment["METROSIGN_AT"] = Moment;
+    }
+    if (feed is not null)
+    {
+        info.Environment["METROSIGN_FEED"] = feed;
         info.Environment["METROSIGN_AT"] = Moment;
     }
     return Process.Start(info) ?? throw new InvalidOperationException("the saver did not start");
@@ -323,10 +361,16 @@ static IntPtr WaitForWindow(Func<IntPtr> find, string what, Process process)
 // ----- Pictures -----
 
 /// <summary>What the renderer draws for these settings in a window of this size.</summary>
-static Bitmap Reference(Dictionary<string, string> stored, string countdown, Size size)
+static Bitmap Reference(Dictionary<string, string> stored, string? countdown, Size size, byte[]? live = null)
 {
     var logic = new SignLogic();
     logic.Configure(stored, 1, countdown);
+    if (live is not null)
+    {
+        Expect(logic.LiveUrls.Count == 1, $"the settings ask for {logic.LiveUrls.Count} feeds, not one");
+        var note = logic.Feed([live], DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture));
+        Expect(note.Length == 0, $"the sign refused the feed: {note}");
+    }
     var factor = SignRenderer.Oversample(size.Width, size.Height, logic.Housing);
     var renderer = new SignRenderer(size.Width * factor, size.Height * factor, logic.Width, logic.Height, logic.Palette, logic.Housing);
     var leds = new byte[logic.Width * logic.Height];
@@ -489,6 +533,83 @@ static void Store(Dictionary<string, string> values)
     if (values.Count == 0) return;
     using var key = Registry.CurrentUser.CreateSubKey(RegistryKey);
     foreach (var (name, value) in values) key.SetValue(name, value);
+}
+
+/// <summary>
+/// A GTFS-realtime feed as bytes: when it was made, and each train's route with its coming stops
+/// and the time it is due at each (see src/signs/nyc-irt/feed.js for the layout).
+/// </summary>
+static byte[] Feed(long timestamp, (string Route, (string Stop, long Time)[] Stops)[] trips)
+{
+    static byte[] Varint(long value)
+    {
+        var bytes = new List<byte>();
+        for (var v = (ulong)value; ; v >>= 7)
+        {
+            if (v < 128) { bytes.Add((byte)v); return [.. bytes]; }
+            bytes.Add((byte)((v & 127) | 128));
+        }
+    }
+    static byte[] Field(int number, int wire, byte[] body) =>
+        [.. Varint(number * 8 + wire), .. (wire == 2 ? Varint(body.Length) : []), .. body];
+    static byte[] Text(string text) => Encoding.ASCII.GetBytes(text);
+    var feed = new List<byte>(Field(1, 2, [.. Field(1, 2, Text("1.0")), .. Field(3, 0, Varint(timestamp))]));
+    for (var i = 0; i < trips.Length; i++)
+    {
+        var update = new List<byte>(Field(1, 2, [.. Field(1, 2, Text($"trip{i}")), .. Field(5, 2, Text(trips[i].Route))]));
+        foreach (var (stop, time) in trips[i].Stops)
+            update.AddRange(Field(2, 2, [.. Field(2, 2, Field(2, 0, Varint(time))), .. Field(4, 2, Text(stop))]));
+        feed.AddRange(Field(2, 2, [.. Field(1, 2, Text(i.ToString())), .. Field(3, 2, [.. update])]));
+    }
+    return [.. feed];
+}
+
+/// <summary>A web server on this machine that answers every request with one body: the feed the saver is pointed at.</summary>
+internal sealed class FeedServer : IDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly byte[] _body;
+    private int _requests;
+
+    public int Requests => Volatile.Read(ref _requests);
+    public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/feed";
+
+    public FeedServer(byte[] body)
+    {
+        _body = body;
+        _listener.Start();
+        new Thread(Serve) { IsBackground = true }.Start();
+    }
+
+    private void Serve()
+    {
+        try
+        {
+            while (true)
+            {
+                using var client = _listener.AcceptTcpClient();
+                using var stream = client.GetStream();
+                // Read the request as far as the blank line that ends its headers.
+                var seen = new List<byte>();
+                var one = new byte[1];
+                while (stream.Read(one, 0, 1) == 1)
+                {
+                    seen.Add(one[0]);
+                    if (seen.Count >= 4 && seen[^4] == 13 && seen[^3] == 10 && seen[^2] == 13 && seen[^1] == 10) break;
+                }
+                var head = Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {_body.Length}\r\nConnection: close\r\n\r\n");
+                stream.Write(head);
+                stream.Write(_body);
+                Interlocked.Increment(ref _requests);
+            }
+        }
+        catch (Exception error) when (error is SocketException or ObjectDisposedException or IOException or InvalidOperationException)
+        {
+            // stopped
+        }
+    }
+
+    public void Dispose() => _listener.Stop();
 }
 
 /// <summary>A small window of this program's, standing in for the preview box of Windows' dialog.</summary>

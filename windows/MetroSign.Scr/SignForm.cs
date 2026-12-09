@@ -130,7 +130,8 @@ internal sealed class SignForm : Form
         Step();
         Invalidate();
         _timer.Start();
-        if (logic.LiveUrls.Count > 0) _ = FetchLive(logic.LiveUrls, logic.LiveInterval);
+        if (logic.LiveUrls.Count > 0)
+            _ = FetchLive(TestHooks.Feed is { } feed ? logic.LiveUrls.Select(_ => feed).ToArray() : logic.LiveUrls, logic.LiveInterval);
     }
 
     /// <summary>
@@ -148,7 +149,7 @@ internal sealed class SignForm : Form
                 var bodies = await Task.Run(() => LiveFetcher.FetchAsync(urls, cancel), cancel);
                 if (bodies is not null && !IsDisposed && _logic is not null)
                 {
-                    _logic.Feed(bodies, DateTimeOffset.UtcNow); // back on the UI thread here
+                    _logic.Feed(bodies, TestHooks.Moment ?? DateTimeOffset.UtcNow); // back on the UI thread here
                     _lastSecond = -1;                            // draw it at the next tick
                 }
                 await Task.Delay(TimeSpan.FromSeconds(interval), cancel);
