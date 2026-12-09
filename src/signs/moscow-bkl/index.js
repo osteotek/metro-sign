@@ -230,7 +230,8 @@ export const moscow = {
   name: 'Moscow Metro: Big Circle Line',
   nameRu: 'Москва · БКЛ',
   groupLabel: 'Line',
-  liveHint: '(open with ?live=1 for car loads from the metro)',
+  // What the page's live setting is called here: made-up car loads unless it is switched on.
+  live: { label: 'Car loads', labelRu: 'Загруженность', simulated: 'Simulated', simulatedRu: 'Симуляция', live: 'From the metro (needs server.mjs)', liveRu: 'Из данных метро (нужен server.mjs)' },
   // In the page's address the station is these names; `name` says one is there at all.
   placeParams: ['name', 'name_en', 'line', 'color', 'platform'],
   placeAnchor: 'name',

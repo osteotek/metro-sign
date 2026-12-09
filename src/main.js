@@ -60,7 +60,8 @@ const raw = readRaw();
 // The page's own switches, which no sign needs to know about.
 const page = {
   seams: q.get('seams') === '1',
-  live: q.get('live') === '1',
+  // Live data instead of simulated: a setting like the others (address, then what was remembered), off unless asked for.
+  live: raw.live === '1' || raw.live === true,
   awake: q.get('awake') !== '0', // keep the screen from dimming while the sign is showing
   // Turn the sign a quarter turn to fill an upright phone: '1' always, '0' never, otherwise automatic.
   rotate: q.get('rotate') === '1' ? true : q.get('rotate') === '0' ? false : null,
@@ -141,17 +142,22 @@ function buildHousing() {
 
 // Live data. It only ever replaces part of what is simulated, so losing it is harmless.
 let live = null;
+let liveFor = ''; // what the running live data is for, so that an unrelated setting does not restart it
 
 async function startLive() {
+  const wanted = page.live && !instance.frozen && LIVE[sign.id] ? JSON.stringify([instance.place, instance.platforms ?? null, raw.platform ?? null]) : '';
+  if (wanted === liveFor) return;
+  liveFor = wanted;
   live?.stop();
   live = null;
-  if (!page.live || instance.frozen || !LIVE[sign.id]) return;
+  if (!wanted) return;
   const { startLive: start } = await LIVE[sign.id]();
+  if (liveFor !== wanted) return; // changed again while the code was loading
   live = start(instance, tick);
 }
 
 function statusText() {
-  if (!page.live) return `Симуляция · Simulated ${sign.liveHint ?? ''}`.trim();
+  if (!page.live) return 'Симуляция · Simulated';
   if (instance.frozen) return 'Симуляция · Simulated (the sign is frozen)';
   return live ? live.text() : 'Симуляция · Simulated (starting)';
 }
@@ -315,6 +321,7 @@ function applyStation({ group, station }) {
 // address and the browser like the station.
 const optionsEl = document.getElementById('options');
 const controls = new Map(); // option → its <select> or checkbox
+let liveControl = null; // simulated or live, for a sign that has live data
 const nameOf = (option) => option.param ?? option.key;
 
 function buildSettings() {
@@ -326,6 +333,20 @@ function buildSettings() {
     keep(SIGN_KEY, signSelect.value);
     location.assign(`?sign=${signSelect.value}`);
   });
+  if (sign.live && LIVE[sign.id]) {
+    // Simulated, or live: the page's own setting, named by the sign.
+    const { label: text, labelRu, simulated, simulatedRu, live: liveText, liveRu } = sign.live;
+    const label = document.createElement('label');
+    const caption = document.createElement('span');
+    caption.textContent = labelRu ? `${labelRu} · ${text}` : text;
+    liveControl = document.createElement('select');
+    liveControl.id = 'set-live';
+    liveControl.add(new Option(simulatedRu ? `${simulatedRu} · ${simulated}` : simulated, '0'));
+    liveControl.add(new Option(liveRu ? `${liveRu} · ${liveText}` : liveText, '1'));
+    liveControl.addEventListener('change', applySettings);
+    label.append(caption, liveControl);
+    optionsEl.append(label);
+  }
   for (const option of sign.options) {
     const label = document.createElement('label');
     const caption = document.createElement('span');
@@ -349,6 +370,7 @@ function buildSettings() {
 }
 
 function showSettings() {
+  if (liveControl) liveControl.value = page.live ? '1' : '0';
   for (const [option, control] of controls) {
     const value = instance.values[option.key];
     if (option.kind === 'check') control.checked = value === (option.on ?? '1');
@@ -367,6 +389,11 @@ function applySettings() {
     raw[nameOf(option)] = value;
     if (option.param) delete raw[option.key];
     saved[nameOf(option)] = value;
+  }
+  if (liveControl) {
+    page.live = liveControl.value === '1';
+    raw.live = liveControl.value;
+    saved.live = liveControl.value;
   }
   instance.apply(raw);
   const url = toAddress(saved);

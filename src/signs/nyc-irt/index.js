@@ -216,7 +216,8 @@ export const nyc = {
   id: 'nyc',
   name: 'New York City Subway: countdown clock',
   groupLabel: 'Line',
-  liveHint: '(open with ?live=1 for the MTA\'s arrival times)',
+  // What the page's live setting is called here: simulated trains unless it is switched on.
+  live: { label: 'Arrivals', simulated: 'Simulated, from the timetable', live: 'Live, from the MTA' },
   placeParams: ['line', 'station'],
   placeAnchor: 'station',
   defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },

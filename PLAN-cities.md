@@ -184,7 +184,7 @@ Milestones 0 to 8 are implemented; `README.md` says how to run and check it. Wha
 
 Where the build departs from the plan:
 
-- **Live arrivals are read by the browser straight from the MTA**, as section 2 first proposed, so they work on GitHub Pages. An intermediate version went through `server.mjs`, because the MTA's terms ask for exactly that (section 2); the owner chose the direct route on 9 December 2026 knowing so. What the terms ask about freshness is kept: the sign shows the MTA's trains only while their feed is under a minute old, and the status line makes no promise about them. The open point about feed size stands as written: about 22 MB an hour.
+- **Live arrivals are read by the browser straight from the MTA**, as section 2 first proposed, so they work on GitHub Pages. An intermediate version went through `server.mjs`, because the MTA's terms ask for exactly that (section 2); the owner chose the direct route on 9 December 2026 knowing so. What the terms ask about freshness is kept: the sign shows the MTA's trains only while their feed is under a minute old, and the status line makes no promise about them. The open point about feed size stands as written: about 22 MB an hour. Live arrivals are a setting in the chooser, off by default: the sign simulates unless asked.
 - **The screen savers do not have live arrivals.** Whether a macOS screen saver may use the network was never tried.
 - **Glyphs were sampled with care only for the letters named in `fonts/text.js`**; the grid sampler's output for the rest of the 59 St board was too noisy under the glass's reflections to use as it came, and was read by eye.
 - **The board's width** was not measured after all: 272 columns is its 263 columns of content plus a margin.

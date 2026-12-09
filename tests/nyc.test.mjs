@@ -46,6 +46,8 @@ test('every sign is a module of the same shape, and draws inside its own panel',
       assert.equal(optionValue(option, {}), option.default, `${sign.id}.${option.key} defaults`);
       if (option.kind === 'choice') assert.ok(option.choices.some(([value]) => value === option.default));
     }
+    // Live data, where a sign has it, is a setting with names for both its states; simulated comes first.
+    assert.ok(sign.live.label && sign.live.simulated && sign.live.live, `${sign.id}: live setting`);
     const made = sign.create();
     assert.deepEqual(made.place, sign.defaultPlace);
     assert.ok(made.title && made.badge.cells.length === made.badge.cells[0].length && /^#/.test(made.badge.color));

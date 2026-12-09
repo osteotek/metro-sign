@@ -1,6 +1,6 @@
 # Metro signs
 
-**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc) · [with live arrivals](https://osteotek.github.io/metro-sign/?sign=nyc&live=1)
+**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc)
 
 ![The sign showing a countdown to the next train towards Народное Ополчение](docs/screenshot.png)
 
@@ -9,7 +9,7 @@ Platform signs of metro systems, redrawn LED by LED as a web page and as screen 
 - **Moscow Metro**: the countdown board of the Bolshaya Koltsevaya Line, a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
 - **New York City Subway**: the LED countdown clock of the numbered lines, a 176 × 32 matrix with the next trains, their route bullets and the minutes to each; also the four-row board at fare control and the L line's own sign. [More below](#the-new-york-sign).
 
-Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Optional live modes use real data: in New York the MTA's arrival times, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
+Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Live data is a setting, off by default: in New York the MTA's arrival times, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
 
 Each sign is one folder under `src/signs/`, and the page and both screen savers know nothing about any one of them, so another city is another folder ([how](#adding-a-sign)).
 
@@ -27,7 +27,7 @@ To change sign, open the chooser (the hidden button at the middle of the sign's 
 
 ## Live car loads (Moscow)
 
-Open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs`, and the server asks the metro app's API (`prodapp.mosmetro.ru`), how full the cars were on the train last reported on its way to the sign's platform. Those loads replace the simulated ones in the car-load row, which live mode switches on. The countdown stays simulated: the feed has no arrival times (see below). If the server or the metro API cannot be reached, or the feed has no train for the platform, the row carries on with simulated loads; the station chooser's status line says which is in use, and why.
+Set **Car loads** to "From the metro" in the chooser's Settings, or open <http://127.0.0.1:8137/?live=1>. Every 10 seconds the page asks `server.mjs`, and the server asks the metro app's API (`prodapp.mosmetro.ru`), how full the cars were on the train last reported on its way to the sign's platform. Those loads replace the simulated ones in the car-load row, which live mode switches on. The countdown stays simulated: the feed has no arrival times (see below). If the server or the metro API cannot be reached, or the feed has no train for the platform, the row carries on with simulated loads; the station chooser's status line says which is in use, and why.
 
 The sign is taken to hang at the station before the one it points to, in line order: "Направление Народное Ополчение" means the platform at Мнёвники. `&platform=Хорошёвская` puts it at the other neighbour.
 
@@ -106,7 +106,7 @@ The Siemens LED countdown clock that hangs over the platforms of the numbered li
 - **Bullets** are red for the 1, 2 and 3 and green for the 4, 5 and 6, the two line colours a red-and-green LED can make, with a diamond for the `<6>` express.
 - **An arriving train's row turns red**, all but its bullet, and stays up while the train stands at the platform.
 - **With no trains** the sign shows the date in red over the time in green, in New York time.
-- **Settings:** uptown or downtown; the platform sign or the **four-row board** at fare control, which lists both directions with an arrow and `UPT` / `DWN` and `EXP` / `LCL` tags; an optional "…-bound / train arriving" message as a train comes in; brightness.
+- **Settings:** simulated or live arrivals; uptown or downtown; the platform sign or the **four-row board** at fare control, which lists both directions with an arrow and `UPT` / `DWN` and `EXP` / `LCL` tags; an optional "…-bound / train arriving" message as a train comes in; brightness.
 - **The L line** had a simpler sign of its own, and a station on the L shows that: an amber `L`, `MANHATTAN` or `BROOKLYN` in green, and the time as `5 Min`.
 
 Open the chooser from the middle of the sign's lower edge. It lists the seven lines with their 247 stations; the sign hangs at the station you choose and shows every service that calls there.
@@ -115,7 +115,7 @@ Open the chooser from the middle of the sign's lower edge. It lists the seven li
 
 ### Live arrivals
 
-Add `live=1`: <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 30 seconds the page reads the MTA's real-time feed itself (GTFS-realtime; no key is needed for the subway, and any page may read it), picks out the trains due at the sign's platforms, and counts them down between readings. It needs no server, so it works on the published page too. The chooser's status line says whether the trains on show are the MTA's or simulated.
+Trains are simulated unless you ask otherwise. To see the MTA's own arrival times, open the chooser and set **Arrivals** to "Live, from the MTA" under Settings (the choice is remembered), or add `live=1` to the address: <http://127.0.0.1:8137/?sign=nyc&live=1>. Every 30 seconds the page then reads the MTA's real-time feed itself (GTFS-realtime; no key is needed for the subway, and any page may read it), picks out the trains due at the sign's platforms, and counts them down between readings. It needs no server, so it works on the published page too. If the feed cannot be read, the sign goes on with simulated trains, and the chooser's status line says which it is showing.
 
 - **Data use:** the feed is about 190 KB for the numbered lines (32 KB for the L), so live mode fetches some 22 MB an hour.
 - **Nothing over a minute old.** The [MTA's terms for its feeds](https://www.mta.info/developers/terms-and-conditions) (updated 13 March 2024, read 9 December 2026) ask that data more than a minute behind be marked as possibly not real time. A platform sign has nowhere to say so, so it shows the MTA's trains only while their feed is under a minute old, and simulated ones otherwise.
@@ -205,7 +205,7 @@ All of these work as URL parameters; those marked with a sign belong to it alone
 | `seams` | off | `1` draws faint joints between the LED modules |
 | `awake` | on | `0` lets the screen dim and lock as usual |
 | `rotate` | auto | `1` always lays the sign on its side, `0` never; by default only on an upright touch screen |
-| `live` | off | `1` shows live data: New York's arrival times straight from the MTA, Moscow's car loads through `server.mjs` |
+| `live` | off | `1` shows live data instead of simulated: New York's arrival times straight from the MTA, Moscow's car loads through `server.mjs`. Also a setting in the chooser |
 | `fixed` | — | Freeze the sign: `01:34` (the next train that far away), `none` (a train at the platform), or `closed` (no trains) |
 | `at` | — | Freeze the clock, e.g. `2026-12-03T22:11:00+03:00` |
 

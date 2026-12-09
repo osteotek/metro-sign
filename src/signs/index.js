@@ -7,6 +7,8 @@
 //   pick(group, name)   what choosing a station sets: address names and their values
 //   placeParams         those names; placeAnchor is the one that says a station was given
 //   defaultPlace        { group, station }
+//   live?               if the page can show live data for it (src/main.js loads it): what that
+//                       setting is called, { label, simulated, live }. Simulated is the default.
 //   create(raw)         a sign showing what `raw` asks for (a station and option values, as
 //                       text, by option key or address name), with:
 //       panel               { width, height } of its LED matrix
