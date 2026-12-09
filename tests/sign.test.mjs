@@ -470,7 +470,7 @@ test('the savers\' entry point applies their settings', () => {
 test('the savers\' dialogs are described, and what they save is decided, in one place', () => {
   const stored = { line: '1', station: 'Сокольники', 'line.2': '11', 'station.2': 'ЦСКА', headway: 300, cars: true, arrival: 'blank' };
   const shown = saver.dialog(stored, 2);
-  assert.deepEqual(shown.signs.map((s) => s.id), ['moscow', 'nyc']);
+  assert.deepEqual(shown.signs.map((s) => s.id), ['moscow', 'nyc', 'london']);
   assert.equal(shown.sign, 'moscow');
   assert.deepEqual(shown.places, [{ group: '1', station: 'Сокольники' }, null, { group: '11', station: 'ЦСКА' }]);
   assert.equal(shown.groups.length, LINES.length);

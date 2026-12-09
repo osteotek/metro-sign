@@ -95,6 +95,8 @@ final class MetroSignView: ScreenSaverView {
         var seams = [(CGPoint, CGPoint)]()
         var gap = 0.2, corner: CGFloat = 0.28            // the LED dots: gap and roundness, in parts of a pitch
         var unlit = 0x111216, unlitAlpha: CGFloat = 0.35, back = 0x040405
+        var frontColor: Int?                             // a painted metal face instead of black glass
+        var windows: [CGRect]?                           // where the matrix has LEDs, in LEDs; nil: everywhere
 
         init() {}
 
@@ -113,6 +115,10 @@ final class MetroSignView: ScreenSaverView {
             if let f = dict(d["front"]) {
                 front = CGRect(x: n(f["x"]), y: n(f["y"]), width: n(f["width"]), height: n(f["height"]))
                 radius = n(f["radius"])
+                if f["color"] is String { frontColor = hex(f["color"], 0) }
+            }
+            if let list = d["windows"] as? [Any] {
+                windows = list.compactMap { dict($0) }.map { CGRect(x: n($0["x"]), y: n($0["y"]), width: n($0["width"]), height: n($0["height"])) }
             }
             if let b = dict(d["box"]) {
                 box = (CGRect(x: n(b["x"]), y: n(b["y"]), width: n(b["width"]), height: n(b["height"])), n(b["radius"]))
@@ -455,6 +461,11 @@ final class MetroSignView: ScreenSaverView {
         panel.interpolationQuality = .none
         for i in 0..<leds.count where leds[i] != panelLeds[i] {
             let value = leds[i]
+            // Outside the housing's windows there are no LEDs: the panel stays clear there.
+            if let windows = housing.windows, !windows.contains(where: { $0.contains(CGPoint(x: CGFloat(i % cols) + 0.5, y: CGFloat(i / cols) + 0.5)) }) {
+                panelLeds[i] = value
+                continue
+            }
             if sprites[value] == nil { sprites[value] = sprite(value == 0 ? nil : palette[value] ?? (1, 1, 1), pitch: p) }
             guard let image = sprites[value] else { continue }
             // Bitmap contexts have their origin at the bottom-left.
@@ -564,10 +575,39 @@ final class MetroSignView: ScreenSaverView {
             ctx.restoreGState()
         }
 
-        // Glass front: a lighter line under its lower edge, a grey rim, then black.
         let f = housing.front, r = housing.radius
         let front = CGRect(x: f.minX * u, y: f.minY * u, width: f.width * u, height: f.height * u)
         let rounded = { (rect: CGRect, radius: CGFloat) in CGPath(roundedRect: rect, cornerWidth: max(0, radius), cornerHeight: max(0, radius), transform: nil) }
+        if let paint = housing.frontColor {
+            // A painted metal face: a darker line under its lower edge, a darker rim, a darker
+            // band along the top, and a dark-edged window wherever the matrix has LEDs.
+            let shade = { (part: CGFloat) -> CGColor in
+                CGColor(srgbRed: CGFloat((paint >> 16) & 0xff) / 255 * part, green: CGFloat((paint >> 8) & 0xff) / 255 * part,
+                        blue: CGFloat(paint & 0xff) / 255 * part, alpha: 1)
+            }
+            ctx.addPath(rounded(front.offsetBy(dx: 0, dy: u), r * u))
+            ctx.setFillColor(shade(0.4))
+            ctx.fillPath()
+            ctx.addPath(rounded(front, r * u))
+            ctx.setFillColor(shade(0.55))
+            ctx.fillPath()
+            let face = rounded(front.insetBy(dx: 0.5 * u, dy: 0.5 * u), (r - 0.5) * u)
+            ctx.addPath(face)
+            ctx.setFillColor(shade(1))
+            ctx.fillPath()
+            ctx.saveGState()
+            ctx.addPath(face)
+            ctx.clip()
+            ctx.setFillColor(shade(0.62))
+            ctx.fill(CGRect(x: front.minX, y: front.minY, width: front.width, height: 4 * u))
+            ctx.restoreGState()
+            ctx.setFillColor(Self.color(0x0b0a09))
+            for w in housing.windows ?? [] {
+                ctx.fill(CGRect(x: (housing.panel.x + w.minX - 1) * u, y: (housing.panel.y + w.minY - 1) * u, width: (w.width + 2) * u, height: (w.height + 2) * u))
+            }
+            return
+        }
+        // Glass front: a lighter line under its lower edge, a grey rim, then black.
         ctx.addPath(rounded(front.offsetBy(dx: 0, dy: u), r * u))
         ctx.setFillColor(Self.color(0x3a3c40))
         ctx.fillPath()
@@ -695,6 +735,7 @@ final class MetroSignView: ScreenSaverView {
     // Each setting's control with the values it stands for: a menu's choices in order, or a
     // checkbox's off and on.
     private var optionControls: [(key: String, control: NSControl, values: [String])] = []
+    private var sheetWorded = false     // the choices' labels follow the shared station's line
 
     override var hasConfigureSheet: Bool { true }
 
@@ -731,12 +772,14 @@ final class MetroSignView: ScreenSaverView {
                 placeChoices[display] = (group, station)
             }
         }
+        sheetWorded = model["worded"] as? Bool ?? false
         let options = model["options"] as? [[String: Any]] ?? []
         let checks = options.filter { $0["kind"] as? String == "check" }
         let choices = options.filter { $0["kind"] as? String != "check" }
 
+        let credit = model["credit"] as? String ?? ""
         content.subviews.forEach { $0.removeFromSuperview() }
-        let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28)
+        let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28 + (credit.isEmpty ? 0 : 38))
         window.setContentSize(NSSize(width: 520, height: height))
         var y = height - 42
         func row(_ title: String, _ control: NSView) {
@@ -790,6 +833,15 @@ final class MetroSignView: ScreenSaverView {
             y -= 28
             optionControls.append((key, box, [off, on]))
         }
+        if !credit.isEmpty {
+            // Whose data the sign is made from, where its licence asks for that to be said.
+            let note = NSTextField(wrappingLabelWithString: credit)
+            note.font = NSFont.systemFont(ofSize: 10)
+            note.textColor = .secondaryLabelColor
+            note.frame = NSRect(x: 18, y: y - 6, width: 484, height: 30)
+            content.addSubview(note)
+            y -= 38
+        }
         let ok = NSButton(title: "OK", target: self, action: #selector(closeSheetSaving))
         ok.frame = NSRect(x: 414, y: 14, width: 90, height: 30)
         ok.keyEquivalent = "\r"
@@ -826,6 +878,20 @@ final class MetroSignView: ScreenSaverView {
         guard let groupPopup, let stationPopup, groupList.indices.contains(groupPopup.indexOfSelectedItem),
               let station = stationPopup.titleOfSelectedItem else { return }
         placeChoices[shownDisplay] = (groupList[groupPopup.indexOfSelectedItem].id, station)
+        if shownDisplay == 0 { wordOptions() }
+    }
+
+    /// A sign's choices can read differently from line to line (London's directions): puts the
+    /// shared station's line's wording on the menus already showing.
+    private func wordOptions() {
+        guard sheetWorded, let api, let shared = placeChoices[0],
+              let labels = api.invokeMethod("wording", withArguments: [shownSign, shared.group])?.toDictionary() else { return }
+        for (key, control, values) in optionControls {
+            guard let menu = control as? NSPopUpButton, let worded = labels[key] as? [String: Any] else { continue }
+            for (index, value) in values.enumerated() {
+                if let title = worded[value] as? String { menu.item(at: index)?.title = title }
+            }
+        }
     }
 
     /// Another sign has other stations and other settings: lay the sheet out again for it.

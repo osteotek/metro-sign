@@ -34,7 +34,7 @@ const draw = (view, size = PLATFORM) => {
 // ----- What every sign provides -----
 
 test('every sign is a module of the same shape, and draws inside its own panel', () => {
-  assert.deepEqual(SIGNS.map((s) => s.id), ['moscow', 'nyc']);
+  assert.deepEqual(SIGNS.map((s) => s.id), ['moscow', 'nyc', 'london']);
   assert.equal(signById('nyc'), nyc);
   assert.equal(signById('nowhere'), SIGNS[0], 'an unknown sign is the first one');
   for (const sign of SIGNS) {
@@ -57,7 +57,7 @@ test('every sign is a module of the same shape, and draws inside its own panel',
     assert.ok(h.panel.x >= h.front.x && h.panel.x + made.panel.width <= h.front.x + h.front.width, `${sign.id}: panel across`);
     assert.ok(h.panel.y >= h.front.y && h.panel.y + made.panel.height <= h.front.y + h.front.height, `${sign.id}: panel down`);
     assert.ok(h.front.x >= 0 && h.front.x + h.front.width <= h.width && h.front.y + h.front.height <= h.height, `${sign.id}: front`);
-    for (const [x, y] of [...h.reflection.ceiling, ...h.reflection.glint]) assert.ok(x >= 0 && x <= h.front.width && y >= 0 && y <= h.front.height, `${sign.id}: reflections lie on the front`);
+    for (const [x, y] of h.reflection ? [...h.reflection.ceiling, ...h.reflection.glint] : []) assert.ok(x >= 0 && x <= h.front.width && y >= 0 && y <= h.front.height, `${sign.id}: reflections lie on the front`);
     assert.ok(h.led.gap > 0 && h.led.gap < 0.5 && h.led.corner <= 0.5);
     assert.equal(made.palette[0], null);
     const fb = new Framebuffer(made.panel.width, made.panel.height);

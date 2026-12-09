@@ -1,6 +1,8 @@
 ## Installing
 
-Metro platform signs as a screen saver: the Moscow Metro's countdown board and the New York City Subway's countdown clock. Both savers run the same code as [the web page](https://osteotek.github.io/metro-sign/) and draw the sign natively, with no web view. Trains are simulated from each system's timetable figures; the New York sign can show the MTA's live arrival times instead (a setting, off by default, which makes the saver fetch them over the network).
+Metro platform signs as a screen saver: the Moscow Metro's countdown board, the New York City Subway's countdown clock and the London Underground's platform indicator. Both savers run the same code as [the web page](https://osteotek.github.io/metro-sign/) and draw the sign natively, with no web view. Trains are simulated from each system's timetable figures; the New York and London signs can show live arrival times instead, the MTA's and TfL's (a setting, off by default, which makes the saver fetch them over the network).
+
+The London sign's stations, timetable figures and live arrivals are Transport for London's: Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019]. This is not a TfL product and TfL does not endorse it.
 
 **macOS — `MetroSign-macOS.zip`.** Unzip it and double-click `MetroSign.saver`, or move it to `~/Library/Screen Savers`, then choose "Metro Sign" in System Settings → Wallpaper → Screen Saver; Options picks the sign, its line and station. Apple silicon and Intel, macOS 13 or later. It is signed ad hoc, not by a registered developer, so a downloaded copy has to be allowed once under System Settings → Privacy & Security.
 

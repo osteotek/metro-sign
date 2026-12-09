@@ -5,8 +5,12 @@ export class LedRenderer {
    * canvas: main canvas; bloom: a second canvas stacked on it (CSS blurs and screen-blends it);
    * palette: CSS colours by palette index (index 0 is ignored: off).
    */
-  /** led: the dots' look, from the sign's housing: { gap, corner, unlit, unlitAlpha, back, module }. */
-  constructor(canvas, bloom, { cols, rows, palette, led, seams = false }) {
+  /**
+   * led: the dots' look, from the sign's housing: { gap, corner, unlit, unlitAlpha, back, module }.
+   * windows: where the matrix has LEDs, as [{ x, y, width, height }] in LEDs; the rest is left
+   * clear, for the housing's face to show. Absent: LEDs everywhere.
+   */
+  constructor(canvas, bloom, { cols, rows, palette, led, windows = null, seams = false }) {
     this.canvas = canvas;
     this.bloom = bloom;
     this.cols = cols;
@@ -14,7 +18,18 @@ export class LedRenderer {
     this.palette = palette;
     this.seams = seams;
     this.led = led;
+    this.windows = windows ?? [{ x: 0, y: 0, width: cols, height: rows }];
     this.pitch = 0;
+    this.last = null;
+  }
+
+  /** Another housing's LEDs: their look, and where the matrix has them. */
+  setLook(led, windows = null) {
+    this.led = led;
+    this.windows = windows ?? [{ x: 0, y: 0, width: this.cols, height: this.rows }];
+    if (!this.pitch) return;
+    this.buildSprites();
+    this.buildBackground();
     this.last = null;
   }
 
@@ -78,11 +93,11 @@ export class LedRenderer {
     bg.width = cols * p;
     bg.height = rows * p;
     const g = bg.getContext('2d');
-    g.fillStyle = this.led.back;
-    g.fillRect(0, 0, bg.width, bg.height);
-    if (p >= 3) {
-      const unlit = this.dot(this.led.unlit, this.led.unlitAlpha);
-      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) g.drawImage(unlit, x * p, y * p);
+    const unlit = p >= 3 ? this.dot(this.led.unlit, this.led.unlitAlpha) : null;
+    for (const w of this.windows) {
+      g.fillStyle = this.led.back;
+      g.fillRect(w.x * p, w.y * p, w.width * p, w.height * p);
+      if (unlit) for (let y = w.y; y < w.y + w.height; y++) for (let x = w.x; x < w.x + w.width; x++) g.drawImage(unlit, x * p, y * p);
     }
     if (this.seams && p >= 3) {
       // The joints between LED modules show as faint lines on the real sign.
@@ -101,6 +116,7 @@ export class LedRenderer {
 
     const { cols, rows, pitch: p } = this;
     const g = this.canvas.getContext('2d');
+    g.clearRect(0, 0, cols * p, rows * p);
     g.drawImage(this.background, 0, 0);
     const b = this.bloom.getContext('2d');
     b.clearRect(0, 0, cols, rows);

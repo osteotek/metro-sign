@@ -123,6 +123,16 @@ jobs:
           $out
           if (-not (($out -join "`n") -match "taken by the sign")) { throw "the sign did not take the MTA's real feed" }
 
+      # The same for Transport for London's arrivals, which the London sign reads.
+      - name: Fetch TfL's real arrivals with the saver's own code
+        continue-on-error: true
+        run: |
+          $env:LIVE = "1"
+          $env:SETTINGS = "Sign=london;London.live=1;London.line=central;London.station=Oxford Circus"
+          $out = dotnet windows/MetroSign.Render/bin/Release/net11.0/MetroSign.Render.dll "$env:RUNNER_TEMP/live-london.png" 1400 660 run
+          $out
+          if (-not (($out -join "`n") -match "taken by the sign")) { throw "the sign did not take TfL's real arrivals" }
+
       - name: Keep the pictures of the screen
         if: always()
         uses: actions/upload-artifact@v7

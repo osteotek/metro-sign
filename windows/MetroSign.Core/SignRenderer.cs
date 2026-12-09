@@ -21,6 +21,7 @@ public sealed class SignRenderer
     private readonly int[] _backdrop;            // everything except the LEDs
     private readonly int[] _overlay;             // premultiplied ARGB over the LED matrix: reflections
     private readonly byte[] _shown;              // LEDs as last drawn (255 = not drawn yet)
+    private readonly bool[] _hasLed;             // whether the matrix has an LED there (see Housing.Windows)
     private readonly float[] _glow;              // blurred lit LEDs, premultiplied RGBA per LED
     private readonly float[] _glowScratch;
     private int[][] _sprites = [];               // one LED cell per palette index
@@ -58,6 +59,13 @@ public sealed class SignRenderer
         _backdrop = new int[Width * Height];
         _overlay = new int[cols * _pitch * rows * _pitch];
         _shown = new byte[cols * rows];
+        // Where the housing has windows, only the LEDs inside them exist; the rest of the matrix is its face.
+        _hasLed = new bool[cols * rows];
+        for (var i = 0; i < _hasLed.Length; i++)
+        {
+            float cx = i % cols + 0.5f, cy = i / cols + 0.5f;
+            _hasLed[i] = housing.Windows is not { } windows || windows.Any(w => cx > w.X && cx < w.X + w.W && cy > w.Y && cy < w.Y + w.H);
+        }
         _glow = new float[cols * rows * 4];
         _glowScratch = new float[cols * rows * 4];
         Array.Fill(_shown, (byte)255);
@@ -232,11 +240,12 @@ public sealed class SignRenderer
                 {
                     var value = _shown[r * _cols + c];
                     var sprite = _sprites[value < _sprites.Length ? value : 0];
+                    var led = _hasLed[r * _cols + c];
                     for (var px = 0; px < p; px++)
                     {
                         var x = _panelLeft + c * p + px;
                         if (x < 0 || x >= Width) continue;
-                        var pixel = sprite[py * p + px];
+                        var pixel = led ? sprite[py * p + px] : _backdrop[y * Width + x];
                         float red = ((pixel >> 16) & 255) / 255f, green = ((pixel >> 8) & 255) / 255f, blue = (pixel & 255) / 255f;
 
                         // Glow, sampled smoothly between LEDs and blended as light ("screen").
@@ -314,8 +323,22 @@ public sealed class SignRenderer
             Fill(bx, by, bw, bh, box.Radius * u, (x, y) => Gradient((y - by) / bh, BoxStops), 1);
         }
 
-        // Glass front: a lighter line under its lower edge, a grey rim, then black.
         float fx = ox + _housing.FrontX * u, fy = oy + _housing.FrontY * u, gw = _housing.FrontW * u, gh = _housing.FrontH * u, gr = _housing.Radius * u;
+        if (_housing.FrontColor is { } paint)
+        {
+            // A painted metal face: a darker line under its lower edge, a darker rim, a darker band
+            // along the top, and a dark-edged window wherever the matrix has LEDs.
+            int Shade(float part) => Pack(((paint >> 16) & 255) / 255f * part, ((paint >> 8) & 255) / 255f * part, (paint & 255) / 255f * part) & 0xFFFFFF;
+            Fill(fx, fy + u, gw, gh, gr, (_, _) => Shade(0.4f), 1);
+            Fill(fx, fy, gw, gh, gr, (_, _) => Shade(0.55f), 1);
+            int face = Shade(1), band = Shade(0.62f);
+            Fill(fx + 0.5f * u, fy + 0.5f * u, gw - u, gh - u, gr - 0.5f * u, (_, y) => y < fy + 4 * u ? band : face, 1);
+            foreach (var w in _housing.Windows ?? [])
+                Fill(ox + (_housing.PanelX + w.X - 1) * u, oy + (_housing.PanelY + w.Y - 1) * u, (w.W + 2) * u, (w.H + 2) * u, 0, (_, _) => 0x0B0A09, 1);
+            DrawGlassOverlay();
+            return;
+        }
+        // Glass front: a lighter line under its lower edge, a grey rim, then black.
         Fill(fx, fy + u, gw, gh, gr, (_, _) => 0x3A3C40, 1);
         Fill(fx, fy, gw, gh, gr, (_, _) => 0x1C1D20, 1);
         Fill(fx + 1.2f * u, fy + 1.2f * u, gw - 2.4f * u, gh - 2.4f * u, gr - 1.2f * u, (_, _) => 0x000000, 1);

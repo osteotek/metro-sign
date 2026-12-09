@@ -10,6 +10,9 @@ function sunday(year, month, nth, hour) {
   return first + (((7 - weekday) % 7) + (nth - 1) * 7) * DAY + hour * 3600;
 }
 
+/** Epoch second of the last Sunday of a month (1–11) at `hour` UTC. */
+const lastSunday = (year, month, hour) => sunday(year, month + 1, 1, hour) - 7 * DAY;
+
 const ZONES = {
   // UTC+3 all year: Russia has had no daylight saving since 2014.
   'Europe/Moscow': () => 3 * 3600,
@@ -18,6 +21,12 @@ const ZONES = {
   'America/New_York': (sec) => {
     const year = new Date(sec * 1000).getUTCFullYear();
     return sec >= sunday(year, 3, 2, 7) && sec < sunday(year, 11, 1, 6) ? -4 * 3600 : -5 * 3600;
+  },
+  // British time: an hour ahead of UTC from 1:00 UTC on the last Sunday of March until 1:00 UTC
+  // on the last Sunday of October.
+  'Europe/London': (sec) => {
+    const year = new Date(sec * 1000).getUTCFullYear();
+    return sec >= lastSunday(year, 3, 1) && sec < lastSunday(year, 10, 1) ? 3600 : 0;
   },
 };
 

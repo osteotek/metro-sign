@@ -30,7 +30,8 @@ export function createPicker(dialog, groups, onSelect) {
   groups.forEach((group, gi) => {
     const section = el('section', 'picker__line');
     const heading = el('h2', 'picker__heading');
-    const badge = el('span', 'picker__badge', group.id);
+    const badge = el('span', 'picker__badge', group.badge ?? group.id);
+    if (group.badge === '') badge.classList.add('picker__badge--plain');
     badge.style.background = group.color;
     heading.append(badge, el('span', '', group.name));
     if (group.alt) heading.append(el('small', '', group.alt));

@@ -27,6 +27,8 @@ const string HoursBox = "Follow the metro";
 const string Chosen = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Sign=moscow; Station=Сокольники";
 // Another sign keeps its settings under its own names, beside the first one's.
 const string ChosenNewYork = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=S; Nyc.layout=platform; Nyc.line=1; Nyc.live=0; Nyc.station=South Ferry; Sign=nyc; Station=Сокольники";
+// A third sign's, chosen after New York's live arrivals were switched on for the check before it.
+const string ChosenLondon = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; London.brightness=100; London.direction=inbound; London.kind=two; London.line=northern; London.live=0; London.station=Camden Town; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=N; Nyc.layout=platform; Nyc.line=6; Nyc.live=1; Nyc.station=Bleecker St; Sign=london; Station=Сокольники";
 
 if (args.Length < 1)
 {
@@ -196,6 +198,77 @@ try
         Console.WriteLine($"      the saver asked for the feed {server.Requests} time(s)");
     });
 
+    Check("settings: the London sign's direction is worded for its line, and again when another line is chosen", () =>
+    {
+        using var process = Start("");
+        var dialog = Dialog(process);
+        var combos = Combos(dialog, 8);
+        Select(combos[0], Items(combos[0]).FindIndex(sign => sign.StartsWith("London")), "the London sign");
+        // London's lists: arrivals, trains (the direction), the kind of indicator, brightness.
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 8)[3]).Contains("Mile End")) Thread.Sleep(100);
+        combos = Combos(dialog, 8);
+        Expect(Selected(combos[2]) == "Central" && Selected(combos[3]) == "Mile End", $"the dialog opens at \"{Selected(combos[2])}\", \"{Selected(combos[3])}\"");
+        Expect(Selected(combos[4]).StartsWith("Simulated"), $"arrivals are \"{Selected(combos[4])}\" before anything is chosen");
+        Expect(Items(combos[4]).Any(item => item.Contains("Powered by TfL Open Data")), "the live choice does not carry TfL's attribution");
+        Expect(Children(dialog).Any(c => Text(c).StartsWith("Powered by TfL Open Data. Contains OS data", StringComparison.Ordinal)), "the dialog does not credit TfL's data");
+        Expect(Selected(combos[5]).StartsWith("Eastbound, towards"), $"on the Central line the direction reads \"{Selected(combos[5])}\"");
+        Select(combos[2], Items(combos[2]).IndexOf("Northern"), "the Northern line");
+        clock.Restart();
+        while (clock.Elapsed.TotalSeconds < 5 && !Items(combos[5])[0].StartsWith("Northbound")) Thread.Sleep(100);
+        Expect(Items(combos[5])[0].StartsWith("Northbound, towards") && Items(combos[5])[1].StartsWith("Southbound, towards"), $"on the Northern line the directions read \"{string.Join("\", \"", Items(combos[5]))}\"");
+        Select(combos[3], Items(combos[3]).IndexOf("Camden Town"), "Camden Town");
+        Select(combos[5], 1, "southbound");
+        Expect(Selected(combos[5]).StartsWith("Southbound"), $"the direction chosen reads \"{Selected(combos[5])}\"");
+        Select(combos[6], Items(combos[6]).FindIndex(kind => kind.StartsWith("Two rows (")), "the two-row indicator");
+        using (var picture = Capture(RectOf(dialog))) picture.Save(Path.Combine(outDir, "settings-london.png"), ImageFormat.Png);
+        Click(dialog, "OK");
+        ExpectExit(process);
+        ExpectStored(ChosenLondon);
+    });
+
+    Check("full screen with the London sign: a painted box with a window for the rows and one for the clock", () =>
+    {
+        using var newYork = Reference(new Dictionary<string, string>(Stored()) { ["Sign"] = "nyc" }, "02:48", screen.Size);
+        using var london = Reference(Stored(), "02:48", screen.Size);
+        Expect(Difference(newYork, london) > 1, "the two signs look the same");
+        FullScreen("full-screen-london", "02:48", (window, _) => Native.PostMessage(window, Native.WmKeyDown, 0x20, 0));
+    });
+
+    Check("full screen with London's live arrivals: the saver asks for them itself and shows TfL's trains", () =>
+    {
+        // An answer of its own making stands in for TfL's: three trains south from Camden Town, one north, one ending there.
+        var moment = DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture);
+        string Train(string id, string direction, string platform, string towards, int seconds, string destination = "940GZZLUMDN") =>
+            $"{{\"vehicleId\":\"{id}\",\"lineId\":\"northern\",\"direction\":\"{direction}\",\"platformName\":\"{platform}\",\"towards\":\"{towards}\",\"destinationNaptanId\":\"{destination}\",\"timeToStation\":{seconds},\"expectedArrival\":\"{moment.AddSeconds(seconds):yyyy-MM-ddTHH:mm:ssZ}\"}}";
+        var body = Encoding.UTF8.GetBytes("[" + string.Join(",",
+            Train("031", "inbound", "Southbound - Platform 2", "Morden via Bank", 400),
+            Train("012", "inbound", "Southbound - Platform 4", "Battersea via CX", 95),
+            Train("044", "outbound", "Northbound - Platform 1", "Edgware", 30),
+            Train("025", "inbound", "Southbound - Platform 4", "Check Front of Train", 700),
+            Train("051", "inbound", "Southbound - Platform 2", "Camden Town", 200, "940GZZLUCTN")) + "]");
+        var stored = new Dictionary<string, string>(Stored()) { ["London.live"] = "1" };
+        Store(stored);
+        using var server = new FeedServer(body);
+        using var expected = Reference(stored, null, screen.Size, body);
+        using var process = Start("/s", feed: server.Url);
+        try
+        {
+            WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => RectOf(w) == screen), "a window covering the screen", process);
+            // Until the answer arrives the sign shows made-up trains, which differ from these only in a few
+            // letters and figures: the picture has to match closely to count.
+            ExpectPicture("full-screen-london-live", screen, expected, 0.05, process);
+            Expect(server.Requests >= 1, "the saver never asked for the arrivals");
+            Native.PostMessage(Windows(process.Id).First(w => RectOf(w) == screen), Native.WmKeyDown, 0x20, 0);
+            ExpectExit(process);
+        }
+        finally
+        {
+            Stop(process);
+        }
+        Console.WriteLine($"      the saver asked for the arrivals {server.Requests} time(s)");
+    });
+
     Check("nothing went wrong on the way: no MetroSign.log", () =>
         Expect(!File.Exists(logFile), File.Exists(logFile) ? "the saver logged:\n" + File.ReadAllText(logFile) : ""));
 }
@@ -304,7 +377,8 @@ IntPtr Dialog(Process process)
 
 /// <summary>
 /// The dialog's lists, top to bottom: sign, display, line, station, then the sign's own (for the
-/// Moscow sign: time between trains, languages, brightness; for New York: arrivals, direction, layout, brightness).
+/// Moscow sign: time between trains, languages, brightness; for New York: arrivals, direction, layout, brightness;
+/// for London: arrivals, direction, kind of indicator, brightness).
 /// </summary>
 List<IntPtr> Combos(IntPtr dialog, int expected = 7)
 {

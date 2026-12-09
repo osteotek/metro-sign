@@ -4,7 +4,7 @@
 // copy kept here is only a fallback for when the network fails. Everything the page can ask
 // for is fetched up front, including the parts it only loads on demand (the station chooser).
 
-const CACHE = 'metro-sign-v4';
+const CACHE = 'metro-sign-v5';
 
 // Every file the page uses. tests/sign.test.mjs checks this list against the repository.
 const FILES = [
@@ -16,6 +16,7 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
+  'src/core/arrival-sim.js',
   'src/core/base64.js',
   'src/core/clock.js',
   'src/core/color.js',
@@ -28,6 +29,15 @@ const FILES = [
   'src/main.js',
   'src/picker.js',
   'src/signs/index.js',
+  'src/signs/london-tube/feed.js',
+  'src/signs/london-tube/fonts/text.js',
+  'src/signs/london-tube/index.js',
+  'src/signs/london-tube/live.js',
+  'src/signs/london-tube/names.js',
+  'src/signs/london-tube/schedule.js',
+  'src/signs/london-tube/screens.js',
+  'src/signs/london-tube/sim.js',
+  'src/signs/london-tube/stations.js',
   'src/signs/moscow-bkl/badge.js',
   'src/signs/moscow-bkl/fonts/bold.js',
   'src/signs/moscow-bkl/fonts/digits.js',

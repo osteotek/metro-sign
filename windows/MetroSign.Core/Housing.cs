@@ -20,6 +20,8 @@ public sealed class Housing
     public (float X0, float Y0, float X1, float Y1)[] Seams = [];
     public float Gap = 0.2f, Corner = 0.28f, UnlitAlpha = 0.35f;  // the LED dots
     public int Unlit = 0x111216, Back = 0x040405;
+    public int? FrontColor;                                       // a painted metal face instead of black glass
+    public (float X, float Y, float W, float H)[]? Windows;       // where the matrix has LEDs, in LEDs; null: everywhere
 
     public static Housing Parse(JsonElement e)
     {
@@ -36,6 +38,9 @@ public sealed class Housing
         var h = new Housing { Width = N(e, "width"), Height = N(e, "height") };
         if (Object(e, "panel") is { } panel) (h.PanelX, h.PanelY) = (N(panel, "x"), N(panel, "y"));
         if (Object(e, "front") is { } front) (h.FrontX, h.FrontY, h.FrontW, h.FrontH, h.Radius) = (N(front, "x"), N(front, "y"), N(front, "width"), N(front, "height"), N(front, "radius"));
+        if (Object(e, "front") is { } painted && painted.TryGetProperty("color", out var paint) && paint.ValueKind == JsonValueKind.String) h.FrontColor = Hex(painted, "color", 0);
+        if (e.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
+            h.Windows = windows.EnumerateArray().Select(w => (N(w, "x"), N(w, "y"), N(w, "width"), N(w, "height"))).ToArray();
         if (Object(e, "box") is { } box) h.Box = (N(box, "x"), N(box, "y"), N(box, "width"), N(box, "height"), N(box, "radius"));
         if (Object(e, "mount") is { } mount)
         {

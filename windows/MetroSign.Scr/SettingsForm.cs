@@ -32,6 +32,7 @@ internal sealed class SettingsForm : Form
     private readonly Dictionary<int, (string Group, string Station)> _choices = [];
     private int _shown;
     private bool _filling;
+    private bool _worded;                     // the choices' labels follow the shared station's line
 
     private static ComboBox Combo() => new() { DropDownStyle = ComboBoxStyle.DropDownList, Left = Left0, Width = FieldWidth };
     private static Label Caption(string text) => new() { Text = text, Left = 14, Width = 104, TextAlign = ContentAlignment.MiddleRight };
@@ -97,6 +98,7 @@ internal sealed class SettingsForm : Form
         var signs = root.GetProperty("signs").EnumerateArray().ToArray();
         _signIds = signs.Select(s => Text(s, "id")).ToArray();
         _shownSign = Text(root, "sign");
+        _worded = root.TryGetProperty("worded", out var worded) && worded.ValueKind == JsonValueKind.True;
         if (first)
         {
             // Filled once: this method also runs from the list's own change, when it must be left alone.
@@ -162,6 +164,12 @@ internal sealed class SettingsForm : Form
             _optionControls.Add(box);
             _options.Add((Text(option, "key"), box, [Text(option, "off"), Text(option, "on")]));
         }
+        if (root.TryGetProperty("credit", out var credit) && credit.GetString() is { Length: > 0 } line)
+        {
+            // Whose data the sign is made from, where its licence asks for that to be said.
+            _optionControls.Add(new Label { Text = line, Left = 14, Top = top + 4, Width = Left0 + FieldWidth - 8, Height = 30, ForeColor = SystemColors.GrayText, Font = new Font(Font.FontFamily, 7.5f) });
+            top += 36;
+        }
         Controls.AddRange(_optionControls.ToArray());
         top += 14;
         (_ok.Left, _ok.Top, _cancel.Left, _cancel.Top) = (Left0 + FieldWidth - 170, top, Left0 + FieldWidth - 80, top);
@@ -205,6 +213,32 @@ internal sealed class SettingsForm : Form
     {
         if (_filling || _group.SelectedIndex < 0 || _station.SelectedItem is not string station) return;
         _choices[_shown] = (_groups[_group.SelectedIndex].Id, station);
+        if (_shown == 0) WordOptions();
+    }
+
+    /// <summary>
+    /// A sign's choices can read differently from line to line (London's directions): puts the
+    /// shared station's line's wording on the lists already showing.
+    /// </summary>
+    private void WordOptions()
+    {
+        if (!_worded || _logic is null || !_choices.TryGetValue(0, out var shared)) return;
+        try
+        {
+            var labels = _logic.Wording(_shownSign, shared.Group);
+            foreach (var (key, control, values) in _options)
+            {
+                if (control is not ComboBox list || !labels.TryGetValue(key, out var words)) continue;
+                var selected = list.SelectedIndex;
+                for (var i = 0; i < values.Length && i < list.Items.Count; i++)
+                    if (words.TryGetValue(values[i], out var label)) list.Items[i] = label;
+                list.SelectedIndex = selected;
+            }
+        }
+        catch (Exception error)
+        {
+            Program.Log(error);
+        }
     }
 
     private void Save()

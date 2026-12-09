@@ -1,7 +1,9 @@
 #!/bin/sh
 # Checks that the saver can fetch live data inside the sandbox the system runs screen savers in.
 #
-#   saver/build.sh && saver/sandbox-test.sh
+#   saver/build.sh && saver/sandbox-test.sh [SIGN]
+#
+# SIGN is the sign whose live data is asked for: nyc (the default) or london.
 #
 # The system's host for third-party savers (legacyScreenSaver) is sandboxed with, among others,
 # com.apple.security.app-sandbox and com.apple.security.network.client. This runs the built
@@ -9,12 +11,13 @@
 # them, when the sign must take the live data, and once without the network one, when the
 # fetch must fail and the sign must carry on. The second run shows the sandbox is really on.
 #
-# It talks to the MTA's real feed, so it needs a connection. Each run leaves an empty container
+# It talks to the real feed (the MTA's, or TfL's for london), so it needs a connection. Each run leaves an empty container
 # folder in ~/Library/Containers (local.metrosign.sandboxtest.with and .without), which the
 # system only lets Finder remove.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
+sign=${1:-nyc}
 bundle="$here/build/MetroSign.saver"
 work=$(mktemp -d -t metro-sign-sandbox)
 trap 'rm -rf "$work"' EXIT
@@ -45,7 +48,7 @@ PLIST
 </dict></plist>
 PLIST
   codesign --force --sign - --entitlements "$work/$1.entitlements" "$app" >/dev/null 2>&1
-  LIVE_WAIT=30 SETTINGS='{"sign":"nyc","nyc.live":"1"}' "$app/Contents/MacOS/render-test" "$bundle" /dev/null 1400 660 1 run 2>&1 | sed -n 's/^live: //p'
+  LIVE_WAIT=30 SETTINGS="{\"sign\":\"$sign\",\"$sign.live\":\"1\"}" "$app/Contents/MacOS/render-test" "$bundle" /dev/null 1400 660 1 run 2>&1 | sed -n 's/^live: //p'
 }
 
 allowed=$(run with)
