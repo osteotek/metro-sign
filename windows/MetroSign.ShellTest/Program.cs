@@ -29,6 +29,8 @@ const string Chosen = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=
 const string ChosenNewYork = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=S; Nyc.layout=platform; Nyc.line=1; Nyc.live=0; Nyc.station=South Ferry; Sign=nyc; Station=Сокольники";
 // A third sign's, chosen after New York's live arrivals were switched on for the check before it.
 const string ChosenLondon = "Arrival=blank; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; London.brightness=100; London.direction=inbound; London.kind=two; London.line=northern; London.live=0; London.station=Camden Town; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=N; Nyc.layout=platform; Nyc.line=6; Nyc.live=1; Nyc.station=Bleecker St; Sign=london; Station=Сокольники";
+// A fourth sign's, chosen after London's live arrivals were switched on for the check before it.
+const string ChosenBerlin = "Arrival=blank; Berlin.brightness=100; Berlin.clock=right; Berlin.display=small; Berlin.line=U8; Berlin.live=0; Berlin.station=Alexanderplatz; Berlin.text=Guten Tag; Berlin.track=2; Brightness=50; Cars=1; Headway=300; Hours=0; Languages=en; Line=1; London.brightness=100; London.direction=inbound; London.kind=two; London.line=northern; London.live=1; London.station=Camden Town; Nyc.arriving=0; Nyc.brightness=100; Nyc.direction=N; Nyc.layout=platform; Nyc.line=6; Nyc.live=1; Nyc.station=Bleecker St; Sign=berlin; Station=Сокольники";
 
 if (args.Length < 1)
 {
@@ -269,6 +271,103 @@ try
         Console.WriteLine($"      the saver asked for the arrivals {server.Requests} time(s)");
     });
 
+    Check("settings: the Berlin sign's platforms follow its station, and its running text is typed in", () =>
+    {
+        using var process = Start("");
+        var dialog = Dialog(process);
+        var combos = Combos(dialog, 8);
+        Select(combos[0], Items(combos[0]).FindIndex(sign => sign.StartsWith("Berlin")), "the Berlin sign");
+        // Berlin's lists: departures, platform, size, clock, brightness; and a box for the running text.
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < 10 && !Items(Combos(dialog, 9)[3]).Contains("Friedrichsfelde")) Thread.Sleep(100);
+        combos = Combos(dialog, 9);
+        Expect(Selected(combos[2]).StartsWith("U5 ·") && Selected(combos[3]) == "Friedrichsfelde", $"the dialog opens at \"{Selected(combos[2])}\", \"{Selected(combos[3])}\"");
+        Expect(Items(combos[4]).Any(item => item.Contains("unofficial")), "the live choice does not say its source is unofficial");
+        Expect(Items(combos[5]).Count == 2 && Selected(combos[5]) == "Gleis 1, towards Hauptbahnhof", $"at Friedrichsfelde the platforms read \"{string.Join("\", \"", Items(combos[5]))}\"");
+        Expect(Children(dialog).Any(c => Text(c).StartsWith("Timetable data: VBB", StringComparison.Ordinal)), "the dialog does not credit VBB's data");
+        Select(combos[2], Items(combos[2]).FindIndex(line => line.StartsWith("U8 ·")), "line U8");
+        Select(combos[3], Items(combos[3]).IndexOf("Hermannstraße"), "Hermannstraße");
+        clock.Restart();
+        while (clock.Elapsed.TotalSeconds < 5 && Items(combos[5]).Count != 1) Thread.Sleep(100);
+        Expect(Items(combos[5]).Count == 1 && Items(combos[5])[0] == "Gleis 2, towards Wittenau", $"at the end of the line the platforms read \"{string.Join("\", \"", Items(combos[5]))}\"");
+        Select(combos[3], Items(combos[3]).IndexOf("Alexanderplatz"), "Alexanderplatz");
+        clock.Restart();
+        while (clock.Elapsed.TotalSeconds < 5 && Items(combos[5]).Count != 2) Thread.Sleep(100);
+        Expect(Items(combos[5]).Count == 2 && Selected(combos[5]).StartsWith("Gleis 2"), $"back at a through station: \"{string.Join("\", \"", Items(combos[5]))}\", chosen \"{Selected(combos[5])}\"");
+        Select(combos[7], Items(combos[7]).IndexOf("On the right"), "the clock on the right");
+        var box = Children(dialog).FirstOrDefault(c => ClassOf(c).Contains("EDIT", StringComparison.OrdinalIgnoreCase) && Native.IsWindowVisible(c));
+        Expect(box != IntPtr.Zero, "the dialog has no box for the running text");
+        Native.SendMessage(box, Native.WmSetText, 0, new StringBuilder("Guten Tag"));
+        using (var picture = Capture(RectOf(dialog))) picture.Save(Path.Combine(outDir, "settings-berlin.png"), ImageFormat.Png);
+        Click(dialog, "OK");
+        ExpectExit(process);
+        ExpectStored(ChosenBerlin);
+    });
+
+    Check("full screen with the Berlin sign: its box with the printed words, the clock beside it, a running text", () =>
+    {
+        using var london = Reference(new Dictionary<string, string>(Stored()) { ["Sign"] = "london" }, "02:48", screen.Size);
+        using var berlin = Reference(Stored(), "02:48", screen.Size);
+        Expect(Difference(london, berlin) > 1, "the two signs look the same");
+        FullScreen("full-screen-berlin", "02:48", (window, _) => Native.PostMessage(window, Native.WmKeyDown, 0x20, 0));
+    });
+
+    Check("the clock beside the Berlin sign: a minute later its hands have moved and nothing else has", () =>
+    {
+        // Drawn with the saver's own logic and renderer, a frozen train and no running text.
+        var logic = new SignLogic();
+        logic.Configure(new Dictionary<string, string>(Stored()) { ["Berlin.text"] = "" }, 1, "02:48");
+        var renderer = new SignRenderer(screen.Width, screen.Height, logic.Width, logic.Height, logic.Palette, logic.Housing);
+        var leds = new byte[logic.Width * logic.Height];
+        var moment = DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture);
+        logic.Frame(moment, leds);
+        renderer.Update(leds, logic.Hands);
+        var before = (int[])renderer.Pixels.Clone();
+        Expect(!logic.Frame(moment.AddSeconds(10), leds), "something changed within the same minute");
+        Expect(logic.Frame(moment.AddSeconds(60), leds), "nothing changed a minute later");
+        var dirty = renderer.Update(leds, logic.Hands);
+        int moved = 0, elsewhere = 0;
+        for (var i = 0; i < before.Length; i++)
+        {
+            if (before[i] == renderer.Pixels[i]) continue;
+            int x = i % renderer.Width, y = i / renderer.Width;
+            if (x >= dirty.X && x < dirty.X + dirty.Width && y >= dirty.Y && y < dirty.Y + dirty.Height) moved++;
+            else elsewhere++;
+        }
+        Expect(moved > 0 && elsewhere == 0 && dirty.Width > 0 && dirty.Width < screen.Width / 3, $"{moved} pixels changed inside the dial's {dirty.Width} × {dirty.Height}, {elsewhere} outside it");
+        Console.WriteLine($"      {moved} pixels of the dial changed, none outside it");
+    });
+
+    Check("full screen with Berlin's live departures: the saver asks for them itself and shows the answer's trains", () =>
+    {
+        var moment = DateTimeOffset.Parse(Moment, System.Globalization.CultureInfo.InvariantCulture);
+        string Departure(string line, string direction, string platform, int seconds) =>
+            $"{{\"when\":\"{moment.AddSeconds(seconds).ToOffset(TimeSpan.FromHours(1)):yyyy-MM-ddTHH:mm:sszzz}\",\"line\":{{\"name\":\"{line}\"}},\"direction\":\"{direction}\",\"platform\":\"{platform}\"}}";
+        var body = Encoding.UTF8.GetBytes("{\"departures\":[" + string.Join(",",
+            Departure("U8", "Paracelsus-Bad", "2 (U8)", 520),
+            Departure("U8", "Wittenau", "2 (U8)", 110),
+            Departure("U8", "Hermannstraße", "1 (U8)", 40),
+            Departure("U5", "Hönow", "2 (U5)", 60)) + "]}");
+        var stored = new Dictionary<string, string>(Stored()) { ["Berlin.live"] = "1", ["Berlin.text"] = "" };
+        Store(stored);
+        using var server = new FeedServer(body);
+        using var expected = Reference(stored, null, screen.Size, body);
+        using var process = Start("/s", feed: server.Url);
+        try
+        {
+            WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => RectOf(w) == screen), "a window covering the screen", process);
+            ExpectPicture("full-screen-berlin-live", screen, expected, 0.05, process);
+            Expect(server.Requests >= 1, "the saver never asked for the departures");
+            Native.PostMessage(Windows(process.Id).First(w => RectOf(w) == screen), Native.WmKeyDown, 0x20, 0);
+            ExpectExit(process);
+        }
+        finally
+        {
+            Stop(process);
+        }
+        Console.WriteLine($"      the saver asked for the departures {server.Requests} time(s)");
+    });
+
     Check("nothing went wrong on the way: no MetroSign.log", () =>
         Expect(!File.Exists(logFile), File.Exists(logFile) ? "the saver logged:\n" + File.ReadAllText(logFile) : ""));
 }
@@ -378,7 +477,7 @@ IntPtr Dialog(Process process)
 /// <summary>
 /// The dialog's lists, top to bottom: sign, display, line, station, then the sign's own (for the
 /// Moscow sign: time between trains, languages, brightness; for New York: arrivals, direction, layout, brightness;
-/// for London: arrivals, direction, kind of indicator, brightness).
+/// for London: arrivals, direction, kind of indicator, brightness; for Berlin: departures, platform, size, clock, brightness).
 /// </summary>
 List<IntPtr> Combos(IntPtr dialog, int expected = 7)
 {
@@ -735,7 +834,7 @@ internal sealed class Host : IDisposable
 
 internal static class Native
 {
-    public const int WmGetText = 0x000D, WmKeyDown = 0x0100, WmCommand = 0x0111, WmMouseMove = 0x0200, WmLeftButtonDown = 0x0201;
+    public const int WmSetText = 0x000C, WmGetText = 0x000D, WmKeyDown = 0x0100, WmCommand = 0x0111, WmMouseMove = 0x0200, WmLeftButtonDown = 0x0201;
     public const int CbGetCount = 0x0146, CbGetCurSel = 0x0147, CbGetLbText = 0x0148, CbSetCurSel = 0x014E, CbnSelChange = 1;
     public const int BmClick = 0x00F5;
     public const int GwlExStyle = -20;

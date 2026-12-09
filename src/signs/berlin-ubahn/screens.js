@@ -14,8 +14,9 @@
 // second one in the 10-tall face throughout from row 25, and the text from row 39.
 //
 // From a video (Alexanderplatz, 2015): the destination of a train coming in blinks, a second
-// lit and a second dark, with no time beside it; a running text moves about 55 columns a
-// second, and when it has run through, the second train takes its place.
+// lit and a second dark, with no time beside it; a running text moves 45 columns a second
+// (91 letters passed in 11 seconds, 127 in 15: 8.3 a second, in a face 5.5 columns to the
+// letter), and when it has run through, the second train takes its place.
 
 import { bold, lineLarge, lineSmall, running } from './fonts/text.js';
 
@@ -27,7 +28,7 @@ const DESTINATION = 30; // a destination's first column
 const IN = 148; // the first column of "in"
 const MINUTES_END = 171; // one past the last column of the minutes
 const UNIT = 175; // the first column of "min"
-export const SCROLL = 55; // columns a second a running text moves
+export const SCROLL = 45; // columns a second a running text moves
 export const PAUSE = 10; // seconds the second train shows between two runs of the text
 
 /** Minutes on show for a train `seconds` away: 0 once it is under half a minute off, when it is coming in. */

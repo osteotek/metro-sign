@@ -102,7 +102,7 @@ function trackOption(station) {
 const DISPLAY = {
   key: 'display',
   kind: 'choice',
-  label: 'Display',
+  label: 'Size',
   default: 'small',
   choices: [
     ['small', 'Small: one train and a running text, or two trains'],
