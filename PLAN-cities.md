@@ -41,7 +41,7 @@ Each row is one train:
 
 Established from the sources: minutes only, no seconds; the second row rotates; a row turns red at `0min`; service messages scroll along the bottom row; an announcement accompanies an arriving train.
 
-**Not established**, because every source is a still photo or prose: how long each train stays on the second row (one commenter says five seconds), whether the red row also flashes, how long `0min` stays up, and how the idle screen alternates with arrivals. A minute of video of a platform sign would settle all four. Until then: five seconds a turn, red without flashing until the train's predicted time has passed, the idle screen only when there are no trains.
+**Established later from video** (section 8): the second row alternates between the second and third trains every four seconds; the red row does not flash and stays until the train leaves. When this plan was written every source was a still photo or prose, and it assumed five seconds a turn among three trains.
 
 ### LED grid (measured)
 
@@ -56,7 +56,7 @@ Measured on `Estimated_times_of_next_trains_(6337955263).jpg`, a frontal photo o
 | Capital letter | 11 to 12 tall (11 once the photo's bloom is allowed for) |
 | Bullet to destination | 3 columns; the time is flush with the right edge |
 
-The four-row board (`59_Street_info_board_vc.jpg`, 11.4 photo px per LED) has the same 16-LED rows — its boxed tags are 14 LEDs tall with 2 dark rows between — so it is **64 rows**, and its lit content spans 263 columns. Its full width is not measured yet.
+The four-row board (`59_Street_info_board_vc.jpg`, 11.4 photo px per LED) has the same 16-LED rows — its boxed tags are 14 LEDs tall with 2 dark rows between — so it is **64 rows**, and its lit content spans 263 columns. Its unlit LEDs span 268.5 columns (± 3), the content starting about 3 in: taken as **272 × 64**, seventeen 16-LED modules.
 
 The column counts carry about ±2 LEDs; the row counts are exact, because the 16-LED period shows independently in the bullets, the text and the tags. Milestone 1 samples the glyphs on this grid.
 
@@ -166,12 +166,12 @@ The interval clock deserves a mention on its own: it needs no fonts beyond digit
 
 ## 7. Open points
 
-- **Rotation and arrival behaviour** of the Siemens sign — needs video (section 1).
-- **The four-row board's width**, and the panel's two spare columns if it has them — milestone 1.
+- **Rotation and arrival behaviour** of the Siemens sign — settled from video (section 8).
+- **The four-row board's width** — measured since: 268.5 ± 3 columns of LEDs, built as 272 (section 1).
 - **A licence for the MTA's symbols** — not applied for (section 2).
 - **Network access from a macOS screen saver** — tried: allowed (section 8).
-- **Which stations to offer.** The sign only ever hung on the numbered lines (and the L). Recommended: offer those, and leave "any station" as a later option, clearly not authentic.
-- **Feed size.** 186 KB every 30 seconds is about 22 MB an hour; fine on Wi-Fi, worth a "live" switch that is off on mobile data.
+- **Which stations to offer** — done as recommended: the numbered lines and the L, where the sign hung.
+- **Feed size** — 190 KB every 30 seconds, about 22 MB an hour, in live mode only; live arrivals are a setting that is off by default.
 
 ## 8. Status
 
@@ -187,10 +187,10 @@ Where the build departs from the plan:
 - **Live arrivals are read by the browser straight from the MTA**, as section 2 first proposed, so they work on GitHub Pages. An intermediate version went through `server.mjs`, because the MTA's terms ask for exactly that (section 2); the owner chose the direct route on 9 December 2026 knowing so. What the terms ask about freshness is kept: the sign shows the MTA's trains only while their feed is under a minute old, and the status line makes no promise about them. The open point about feed size stands as written: about 22 MB an hour. Live arrivals are a setting in the chooser, off by default: the sign simulates unless asked.
 - **The screen savers have live arrivals too**, as a setting that is off by default. The question in section 2 was tried: the system's screen saver host is sandboxed but holds the entitlement for outgoing connections (`com.apple.security.network.client`), so the saver fetches the feed itself, and the Windows saver does the same. How it was checked: the Mac saver fetches the real feed inside a process signed with the host's sandbox entitlements, and fails to when the network one is removed (`saver/sandbox-test.sh`); the Windows saver, run full screen on a Windows machine by the release workflow, fetches a feed served by the test and shows its trains. Neither has been watched under the system's own screen saver.
 - **Glyphs were sampled with care only for the letters named in `fonts/text.js`**; the grid sampler's output for the rest of the 59 St board was too noisy under the glass's reflections to use as it came, and was read by eye.
-- **The board's width** was not measured after all: 272 columns is its 263 columns of content plus a margin.
+- **The board's width** was measured late, from the brightness of its unlit LEDs: 268.5 columns, give or take three, which is why it is built as 272.
 - **Housing as data** covers sizes, the mount, the LED look and the reflections. The pictograms under the Moscow screen stay drawn in each renderer and are switched on by a flag, since no other sign has any.
 - **A sign's size can depend on a setting** (the board is larger than the platform sign), which the plan did not foresee: the page reloads itself when that setting changes, and the savers rebuild their drawing.
 - **Fixed scenes** for testing are shared: `fixed=02:48`, `none` and `closed` mean the same thing on every sign.
 - **Added:** `DWN` as the board's downtown tag (only `UPT` was photographed), and the "…-bound / train arriving" message as an option rather than as the L line's behaviour, since it was photographed on the Queens Boulevard line.
 
-The sign's timing (section 7) is settled as far as written sources go: a designer's study of the signs says the second row rotates through the following five trains with a wait of up to 30 seconds, so the build shows five, six seconds each (it first followed a reader's 2011 comment: three trains, five seconds). Whether the arriving row also flashes stays unknown; no open source has video of the sign. The New York sign was published on 9 December 2026 by the owner's decision, without a licence for the MTA's symbols (section 2).
+The sign's timing (section 7) is settled: an openly licensed video of a platform at 14 St–Union Sq (June 2025, `reference/new-york/SOURCES.md`) has the sign in view for nearly a minute. Frame by frame: the second row changes every 4.0 seconds between trains 2 and 3 only; the arriving train's row is red at `0min` for at least 20 seconds without once going dark, and at the moment the train leaves the rows move up. The build does exactly that. (It first followed written sources, which disagree with the video and with each other.)

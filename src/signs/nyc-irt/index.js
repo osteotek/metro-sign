@@ -13,7 +13,7 @@ import { LINES, STOPS } from './stations.js';
 
 const DEFAULT_LINE = '6';
 const DEFAULT_STATION = 'Bleecker St';
-const TURN_SECONDS = 6; // how long each following train stays on the second row, and the arriving message on the sign
+const TURN_SECONDS = 4; // how long each following train stays on the second row (timed on video), and the arriving message on the sign
 // The MTA's terms ask that its data be marked once it is more than a minute behind. The sign
 // has nowhere to say so, so it shows the MTA's trains only while they are fresher than that.
 const LIVE_FOR = 60; // seconds after the MTA made its feed

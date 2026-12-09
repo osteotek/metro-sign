@@ -3,8 +3,9 @@
 // Measured on a frontal photo of a platform sign (3.44 photo px per LED): text rows repeat every
 // 16 LEDs; the panel is 32 rows by about 176 columns; a bullet is 14 LEDs across with two dark
 // rows under it; capitals are 11 LEDs tall and start two rows below the bullet's top; the time
-// ends at the last column. The four-row board at fare control has the same rows; its width is
-// taken from where its content starts and ends (263 columns) plus a small margin, a guess.
+// ends at the last column. The four-row board at fare control has the same rows; its unlit LEDs
+// span 268.5 columns (± 3) on a frontal photo, with 263 columns of content starting about 3 in,
+// so it is taken as 272: seventeen 16-LED modules.
 
 import { dim } from '../../core/color.js';
 import { bigFigure, figure, tag, text } from './fonts/text.js';
@@ -120,7 +121,8 @@ export const minutes = (seconds) => `${Math.floor(Math.max(0, seconds) / 60)}min
  * the board the arrow and the two tags (uptown or downtown, express or local).
  */
 function drawRow(fb, y0, train, ordinal, where) {
-  // An arriving train's row turns red, all but its bullet (seen at Nevins Street).
+  // An arriving train's row turns red, all but its bullet (seen at Nevins Street), and stays
+  // steadily red, without flashing, until the train has left (timed on the 14 St video).
   const color = train.seconds < 60 ? COLOR.red : COLOR.green;
   let x = where.x;
   if (where.board) {
@@ -217,12 +219,11 @@ export function drawScreen(fb, view) {
 }
 
 /**
- * How many of the trains after the next one the second row takes turns showing: five, by a
- * designer's study of the signs (Adam Fisher-Cox), which also says a rider may wait up to 30
- * seconds for a train to come round — six seconds a turn. (A reader's comment from 2011, before
- * the rows were numbered, has three trains and five seconds.)
+ * How many of the trains after the next one the second row takes turns showing: two, the
+ * second and the third. Timed on a video of the sign at 14 St–Union Sq (June 2025; see
+ * reference/new-york/SOURCES.md): the row changed every four seconds, between 2. and 3. only.
  */
-export const FOLLOWING = 5;
+export const FOLLOWING = 2;
 
 /** The screen in words, for screen readers: "6 to Pelham Bay Park, 2 min. 4 to Woodlawn, 5 min." */
 export function describe(view) {

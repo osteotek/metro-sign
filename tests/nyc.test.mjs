@@ -176,14 +176,14 @@ test('an arriving train\'s row turns red, all but its bullet', () => {
 
 test('the second row takes turns showing the trains after the next one', () => {
   const trains = [train('6', 'Parkchester', 100), train('4', 'Woodlawn', 200), train('6', 'Pelham Bay Park', 300), train('5', 'Eastchester-Dyre Av', 400), train('6', 'Parkchester', 500), train('4', 'Woodlawn', 620), train('5', 'Nereid Av', 700)];
-  const turns = [0, 1, 2, 3, 4, 5].map((turn) => draw({ trains, turn }));
+  const turns = [0, 1, 2, 3].map((turn) => draw({ trains, turn }));
   const firstRow = (fb) => fb.data.slice(0, 176 * ROW);
   for (const fb of turns) assert.deepEqual(firstRow(fb), firstRow(turns[0]), 'the first row is always the next train');
-  assert.equal(new Set(turns.slice(0, 5).map((fb) => fb.toText())).size, 5, 'five different trains in turn');
-  assert.deepEqual(turns[5].data, turns[0].data, 'then round again; the seventh train waits');
-  // With fewer trains the round is shorter.
-  assert.deepEqual(draw({ trains: trains.slice(0, 3), turn: 2 }).data, draw({ trains: trains.slice(0, 3), turn: 0 }).data);
-  assert.equal(describe({ layout: 'platform', trains }), '6 to Parkchester, 1 min. 4 to Woodlawn, 3 min. 6 to Pelham Bay Park, 5 min. 5 to Eastchester-Dyre Av, 6 min. 6 to Parkchester, 8 min. 4 to Woodlawn, 10 min');
+  // As timed on video of the real sign: the second and the third train, turn about.
+  assert.notDeepEqual(turns[1].data, turns[0].data);
+  assert.deepEqual([turns[2].data, turns[3].data], [turns[0].data, turns[1].data], 'then round again; the fourth train waits');
+  assert.deepEqual(draw({ trains: trains.slice(0, 2), turn: 1 }).data, draw({ trains: trains.slice(0, 2), turn: 0 }).data, 'with two trains the second row stands still');
+  assert.equal(describe({ layout: 'platform', trains }), '6 to Parkchester, 1 min. 4 to Woodlawn, 3 min. 6 to Pelham Bay Park, 5 min');
   // With one train only, the second row is dark.
   assert.deepEqual(rowsLit(draw({ trains: trains.slice(0, 1) }), COLOR.green).filter((y) => y >= ROW), []);
 });
@@ -255,9 +255,9 @@ test('"train arriving" can stand in for the rows as a train comes in, taking tur
   const message = draw({ trains, message: true });
   assert.ok(count(message, COLOR.red) > 500 && count(message, COLOR.green) === 0, 'two lines, all red');
   assert.deepEqual(draw({ trains: [train('6', 'Pelham Bay Park', 90), trains[1]], message: true }).data, draw({ trains: [train('6', 'Pelham Bay Park', 90), trains[1]] }).data, 'not while the train is still a minute away');
-  // The setting shows it every other six seconds, so the times stay in sight.
+  // The setting shows it every other four seconds, so the times stay in sight.
   const sign = nyc.create({ fixed: 'none', arriving: '1' });
-  const frames = [0, 6000].map((ms) => {
+  const frames = [0, 4000].map((ms) => {
     const fb = new Framebuffer(176, 32);
     sign.frame(fb, Date.parse('2026-12-03T19:11:36Z') + ms);
     return count(fb, COLOR.green);
@@ -358,12 +358,12 @@ test('the New York sign module: station, direction, layout, and a frozen sign fo
   assert.equal(nyc.create({ fixed: '02:48' }).frozen, true);
   // A frozen sign's second row still takes its turns.
   const frozen = nyc.create({ fixed: '02:48' });
-  const frames = [0, 6000, 12000].map((ms) => {
+  const frames = [0, 4000, 8000].map((ms) => {
     const fb = new Framebuffer(176, 32);
     frozen.frame(fb, t + ms);
     return fb.toText();
   });
-  assert.equal(new Set(frames).size, 3);
+  assert.ok(frames[0] !== frames[1] && frames[0] === frames[2], 'four seconds a turn');
 });
 
 // ----- Real arrivals -----
