@@ -111,6 +111,18 @@ jobs:
           node tools/bundle.mjs saver/entry.js windows/MetroSign.Core/metro-sign.js MetroSign
           dotnet run --project windows/MetroSign.ShellTest -c Release -- packaged/MetroSign.scr "$env:RUNNER_TEMP/screens"
 
+      # The saver's own fetching and reading of the MTA's real feed, on Windows. Reported, not
+      # required: the MTA being unreachable for a moment must not hold up a release.
+      - name: Fetch the MTA's real feed with the saver's own code
+        continue-on-error: true
+        run: |
+          dotnet build windows/MetroSign.Render -c Release -v quiet --nologo
+          $env:LIVE = "1"
+          $env:SETTINGS = "Sign=nyc;Nyc.live=1"
+          $out = dotnet windows/MetroSign.Render/bin/Release/net11.0/MetroSign.Render.dll "$env:RUNNER_TEMP/live.png" 1400 660 run
+          $out
+          if (-not (($out -join "`n") -match "taken by the sign")) { throw "the sign did not take the MTA's real feed" }
+
       - name: Keep the pictures of the screen
         if: always()
         uses: actions/upload-artifact@v7
