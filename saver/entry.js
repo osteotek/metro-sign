@@ -129,7 +129,8 @@ export function frame(nowMs) {
  *   groupLabel: what its groups of stations are ('Line'),
  *   groups: [{ id, title, stations: [name, …] }],
  *   places: [{ group, station }, …]: the shared station first, then each display's own or null,
- *   options: [{ key, kind: 'choice' | 'check', label, value, on, off, choices: [{ value, label }] }]
+ *   options: [{ key, kind: 'choice' | 'check', label, value, on, off, choices: [{ value, label }] }],
+ *   worded: whether the choices' labels depend on the shared station's group (see wording())
  * }
  */
 export function dialog(stored = {}, displays = 1, signId = stored.sign) {
@@ -146,10 +147,30 @@ export function dialog(stored = {}, displays = 1, signId = stored.sign) {
     signs: signs(),
     sign: sign.id,
     groupLabel: sign.groupLabel,
-    groups: sign.places().map((group) => ({ id: group.id, title: `${group.id} · ${group.name}`, stations: group.stations.map((s) => s.name) })),
+    // A group is listed by what is written on its badge and its name; by its name alone where nothing is.
+    groups: sign.places().map((group) => ({ id: group.id, title: (group.badge ?? group.id) === '' ? group.name : `${group.badge ?? group.id} · ${group.name}`, stations: group.stations.map((s) => s.name) })),
     places,
-    options: [...liveOption(sign, stored), ...optionsForDialog(sign.options, shared.values)],
+    options: [...liveOption(sign, stored), ...optionsForDialog(optionsOf(sign, shared.place.group), shared.values)],
+    // Whether the options' wording follows the shared station's group: the dialog then asks
+    // wording() for it again whenever that group changes.
+    worded: Boolean(sign.optionsFor),
   };
+}
+
+/** A sign's options as they read for one of its groups (a line). */
+const optionsOf = (sign, group) => (sign.optionsFor ? sign.optionsFor(group) : sign.options);
+
+/**
+ * The labels of a sign's choices as they read for a group, for a dialog to put on the choices
+ * it already shows: { optionKey: { value: label } }. Only where dialog()'s `worded` is true
+ * does it differ from group to group.
+ */
+export function wording(signId, group) {
+  const labels = {};
+  for (const option of optionsOf(signById(signId), group)) {
+    if (option.kind === 'choice') labels[option.key] = Object.fromEntries(option.choices.map(([value, label]) => [value, label]));
+  }
+  return labels;
 }
 
 /** The simulated-or-live choice as a dialog option, for a sign whose live data a screen saver can show. */

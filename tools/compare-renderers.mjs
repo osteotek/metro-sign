@@ -49,6 +49,7 @@ const SIGNS = [
   { name: 'moscow', page: (lang) => `lang=${lang}&cars=1`, mac: { cars: true }, windows: 'Cars=1' },
   { name: 'new-york', page: () => 'sign=nyc', mac: { sign: 'nyc' }, windows: 'Sign=nyc' },
   { name: 'new-york-board', page: () => 'sign=nyc&layout=board', mac: { sign: 'nyc', 'nyc.layout': 'board' }, windows: 'Sign=nyc;Nyc.layout=board' },
+  { name: 'london', page: () => 'sign=london', mac: { sign: 'london' }, windows: 'Sign=london' },
 ];
 
 /** Decodes an 8-bit RGB or RGBA PNG (not interlaced) to { width, height, channels, data }. */

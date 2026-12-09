@@ -3,7 +3,10 @@
 //
 //   id, name            'moscow', 'Moscow Metro: Big Circle Line'
 //   options             the sign's settings, as data (see core/options.js)
-//   places()            what its chooser lists: [{ id, name, alt?, color, stations: [{ name, alt? }] }]
+//   optionsFor?(group)  the same settings as they read for one of its groups (a line), where
+//                       that changes their wording: the same keys and values, other labels
+//   places()            what its chooser lists: [{ id, name, alt?, badge?, color, stations: [{ name, alt? }] }]
+//                       (badge: what is written on the group's colour, if not its id)
 //   pick(group, name)   what choosing a station sets: address names and their values
 //   placeParams         those names; placeAnchor is the one that says a station was given
 //   defaultPlace        { group, station }
@@ -14,7 +17,9 @@
 //   create(raw)         a sign showing what `raw` asks for (a station and option values, as
 //                       text, by option key or address name), with:
 //       panel               { width, height } of its LED matrix
-//       housing             the box around it, as data in LED pitches (each host draws it)
+//       housing             the box around it, as data in LED pitches (each host draws it):
+//                           front.color makes its face painted metal rather than black glass,
+//                           and windows lists where the matrix has LEDs, if not everywhere
 //       palette             the colour of every index in its frames
 //       values, place       the settings and station in force
 //       title, badge        for a window title and an icon
@@ -24,9 +29,10 @@
 // Adding a city is adding a folder here and a line below.
 
 import { moscow } from './moscow-bkl/index.js';
+import { london } from './london-tube/index.js';
 import { nyc } from './nyc-irt/index.js';
 
-export const SIGNS = [moscow, nyc];
+export const SIGNS = [moscow, nyc, london];
 
 /** The sign with that id, or the first one (Moscow). */
 export function signById(id) {

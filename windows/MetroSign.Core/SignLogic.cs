@@ -119,6 +119,20 @@ public sealed class SignLogic
     }
 
     /// <summary>
+    /// The labels of a sign's choices as they read for one of its groups (a line), by option key
+    /// and then by value: see wording() in saver/entry.js.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, string>> Wording(string sign, string group)
+    {
+        _engine.SetValue("__sign", sign);
+        _engine.SetValue("__group", group);
+        using var labels = JsonDocument.Parse(_engine.Evaluate("JSON.stringify(MetroSign.wording(__sign, __group))").AsString());
+        return labels.RootElement.EnumerateObject().ToDictionary(
+            option => option.Name,
+            option => option.Value.EnumerateObject().ToDictionary(choice => choice.Name, choice => choice.Value.GetString() ?? ""));
+    }
+
+    /// <summary>
     /// What to keep after a dialog is accepted: the names to store with their values, and the
     /// names to forget. <paramref name="places"/> is the shared station first, then each
     /// display's own (null where it has none).

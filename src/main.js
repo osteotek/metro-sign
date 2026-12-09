@@ -11,6 +11,7 @@ import { SIGNS, signById } from './signs/index.js';
 const LIVE = {
   moscow: () => import('./signs/moscow-bkl/live.js'),
   nyc: () => import('./signs/nyc-irt/live.js'),
+  london: () => import('./signs/london-tube/live.js'),
 };
 
 const SIGN_KEY = 'metro-sign.sign';
@@ -80,15 +81,19 @@ const renderer = new LedRenderer(document.getElementById('leds'), document.getEl
   rows: instance.panel.height,
   palette: instance.palette,
   led: instance.housing.led,
+  windows: instance.housing.windows,
   seams: page.seams,
 });
 const frozenAt = page.at ? Date.parse(page.at) : NaN;
 const pickerDialog = document.getElementById('picker');
 const feedStatus = document.getElementById('feed-status');
 
+let housingShown = null;
+
 /** Sizes the housing and builds its mount and reflections from the sign's description. */
 function buildHousing() {
   const h = instance.housing;
+  housingShown = h;
   const set = (name, value) => signEl.style.setProperty(name, String(value));
   set('--hw', h.width);
   set('--hh', h.height);
@@ -102,6 +107,20 @@ function buildHousing() {
   set('--panel-y', h.panel.y - h.front.y);
   set('--cols', instance.panel.width);
   set('--rows', instance.panel.height);
+  // A painted metal face rather than black glass, where the sign says so.
+  const glass = document.querySelector('.sign__glass');
+  glass.classList.toggle('sign__glass--painted', Boolean(h.front.color));
+  if (h.front.color) set('--front-color', h.front.color);
+  // Where only parts of the matrix have LEDs, each part is a dark window in that face.
+  const windows = document.getElementById('windows');
+  windows.replaceChildren();
+  for (const w of h.windows ?? []) {
+    const part = document.createElement('div');
+    part.className = 'sign__window';
+    for (const [name, value] of Object.entries({ x: w.x, y: w.y, w: w.width, h: w.height })) part.style.setProperty(`--${name}`, String(value));
+    part.style.background = h.led.back;
+    windows.append(part);
+  }
 
   const back = document.getElementById('back');
   back.hidden = !h.box;
@@ -292,11 +311,20 @@ function toAddress(entries) {
   return url;
 }
 
-/** A change that alters the sign's size cannot be made in place: load the page again with it. */
+/**
+ * A change that alters the sign's size cannot be made in place: load the page again with it.
+ * One that only alters its housing (London's kinds of indicator) is made here.
+ */
 function reloadIfResized(url) {
-  if (instance.panel.width === fb.width && instance.panel.height === fb.height) return false;
-  location.replace(url);
-  return true;
+  if (instance.panel.width !== fb.width || instance.panel.height !== fb.height) {
+    location.replace(url);
+    return true;
+  }
+  if (instance.housing !== housingShown) {
+    buildHousing();
+    renderer.setLook(instance.housing.led, instance.housing.windows);
+  }
+  return false;
 }
 
 function applyStation({ group, station }) {
@@ -315,6 +343,7 @@ function applyStation({ group, station }) {
   renderer.setPalette(instance.palette);
   render();
   startLive();
+  if (pickerDialog.open) showSettings();
 }
 
 // Settings in the chooser, built from the sign's own list: applied at once, and kept in the
@@ -369,7 +398,22 @@ function buildSettings() {
   }
 }
 
+/** A sign's settings can read differently from line to line (London's directions): their choices are worded for the line on show. */
+function wordSettings() {
+  const worded = sign.optionsFor?.(instance.place.group);
+  if (!worded) return;
+  for (const [option, control] of controls) {
+    const choices = worded.find((each) => each.key === option.key)?.choices;
+    if (option.kind !== 'choice' || !choices) continue;
+    for (const [value, text, textRu] of choices) {
+      const item = [...control.options].find((o) => o.value === value);
+      if (item) item.textContent = textRu ?? text;
+    }
+  }
+}
+
 function showSettings() {
+  wordSettings();
   if (liveControl) liveControl.value = page.live ? '1' : '0';
   for (const [option, control] of controls) {
     const value = instance.values[option.key];

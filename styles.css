@@ -104,6 +104,25 @@ body {
   overflow: hidden;
 }
 
+/* A painted metal face (the London indicator's box) instead of black glass. */
+.sign__glass--painted {
+  /* A darker band along the top, where the box meets its hangers; the rest one flat colour. */
+  background: linear-gradient(color-mix(in srgb, var(--front-color) 62%, #000) calc(4 * var(--u)), var(--front-color) calc(4 * var(--u)));
+  box-shadow:
+    inset 0 0 0 calc(0.5 * var(--u)) color-mix(in srgb, var(--front-color) 55%, #000),
+    0 calc(1 * var(--u)) 0 color-mix(in srgb, var(--front-color) 40%, #000);
+}
+
+/* A window in that face with LEDs behind it; its edge is a dark line one LED wide. */
+.sign__window {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  box-shadow: 0 0 0 calc(1 * var(--u)) #0b0a09;
+}
+
 .sign__screen {
   position: absolute;
   left: calc(var(--panel-x) * var(--u));
@@ -332,6 +351,15 @@ body {
   color: #000;
   font-size: 12px;
   font-weight: 700;
+}
+
+/* A line known by its colour alone: a plain dot, ringed so that a black one shows. */
+.picker__badge--plain {
+  min-width: 16px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
 .picker__stations {

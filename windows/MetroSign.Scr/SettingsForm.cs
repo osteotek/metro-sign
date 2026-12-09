@@ -32,6 +32,7 @@ internal sealed class SettingsForm : Form
     private readonly Dictionary<int, (string Group, string Station)> _choices = [];
     private int _shown;
     private bool _filling;
+    private bool _worded;                     // the choices' labels follow the shared station's line
 
     private static ComboBox Combo() => new() { DropDownStyle = ComboBoxStyle.DropDownList, Left = Left0, Width = FieldWidth };
     private static Label Caption(string text) => new() { Text = text, Left = 14, Width = 104, TextAlign = ContentAlignment.MiddleRight };
@@ -97,6 +98,7 @@ internal sealed class SettingsForm : Form
         var signs = root.GetProperty("signs").EnumerateArray().ToArray();
         _signIds = signs.Select(s => Text(s, "id")).ToArray();
         _shownSign = Text(root, "sign");
+        _worded = root.TryGetProperty("worded", out var worded) && worded.ValueKind == JsonValueKind.True;
         if (first)
         {
             // Filled once: this method also runs from the list's own change, when it must be left alone.
@@ -205,6 +207,32 @@ internal sealed class SettingsForm : Form
     {
         if (_filling || _group.SelectedIndex < 0 || _station.SelectedItem is not string station) return;
         _choices[_shown] = (_groups[_group.SelectedIndex].Id, station);
+        if (_shown == 0) WordOptions();
+    }
+
+    /// <summary>
+    /// A sign's choices can read differently from line to line (London's directions): puts the
+    /// shared station's line's wording on the lists already showing.
+    /// </summary>
+    private void WordOptions()
+    {
+        if (!_worded || _logic is null || !_choices.TryGetValue(0, out var shared)) return;
+        try
+        {
+            var labels = _logic.Wording(_shownSign, shared.Group);
+            foreach (var (key, control, values) in _options)
+            {
+                if (control is not ComboBox list || !labels.TryGetValue(key, out var words)) continue;
+                var selected = list.SelectedIndex;
+                for (var i = 0; i < values.Length && i < list.Items.Count; i++)
+                    if (words.TryGetValue(values[i], out var label)) list.Items[i] = label;
+                list.SelectedIndex = selected;
+            }
+        }
+        catch (Exception error)
+        {
+            Program.Log(error);
+        }
     }
 
     private void Save()
