@@ -189,6 +189,22 @@ test('the station list is the eleven lines in order, each direction named, with 
       }
     }
   }
+  // Every name the sign may have to write is within its letters, in each kind's face.
+  const names = [...DESTINATIONS, ...LINES.map((l) => `${l.name} Line`), 'Check Front Of Train', 'Edgware Road (Circle)', 'Heathrow T5 via T2&3'];
+  for (const [face, font] of [['tall', tall], ['small', small], ['central', central]]) {
+    for (const name of names) for (const ch of name) assert.ok(font.has(ch), `${face} cannot write "${ch}" of ${name}`);
+  }
+  // And every platform's sign draws, in every kind, at any hour.
+  const fb = new Framebuffer(PANEL.width, PANEL.height);
+  for (const line of LINES) {
+    for (const [, name] of line.stations) {
+      for (const direction of ['outbound', 'inbound']) {
+        const sign = london.create({ line: line.id, station: name, direction, kind: ['three', 'small', 'two', 'central'][name.length % 4], fixed: '03:10' });
+        assert.ok(sign.frame(fb, at('2026-12-09T12:00:00Z')).text.length > 8, `${line.id} ${name} ${direction}`);
+        fb.data.forEach((v, i) => assert.ok(!v || inWindow(i % fb.width, Math.floor(i / fb.width)), `${line.id} ${name}`));
+      }
+    }
+  }
   // Where a line has two ways to a place, the destination says which.
   assert.ok(DESTINATIONS.includes('Hainault via Newbury Park') && DESTINATIONS.includes('Morden via Bank') && DESTINATIONS.includes('Edgware via CX'));
   assert.equal(stationName('Mile End Underground Station'), 'Mile End');

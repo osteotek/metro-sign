@@ -251,13 +251,13 @@ try
         Store(stored);
         using var server = new FeedServer(body);
         using var expected = Reference(stored, null, screen.Size, body);
-        using var simulated = Reference(stored, null, screen.Size);
-        Expect(Difference(expected, simulated) > 0.05, "TfL's trains look the same as the simulated ones");
         using var process = Start("/s", feed: server.Url);
         try
         {
             WaitForWindow(() => Windows(process.Id).FirstOrDefault(w => RectOf(w) == screen), "a window covering the screen", process);
-            ExpectPicture("full-screen-london-live", screen, expected, 1, process);
+            // Until the answer arrives the sign shows made-up trains, which differ from these only in a few
+            // letters and figures: the picture has to match closely to count.
+            ExpectPicture("full-screen-london-live", screen, expected, 0.05, process);
             Expect(server.Requests >= 1, "the saver never asked for the arrivals");
             Native.PostMessage(Windows(process.Id).First(w => RectOf(w) == screen), Native.WmKeyDown, 0x20, 0);
             ExpectExit(process);
