@@ -130,7 +130,8 @@ export function frame(nowMs) {
  *   groups: [{ id, title, stations: [name, …] }],
  *   places: [{ group, station }, …]: the shared station first, then each display's own or null,
  *   options: [{ key, kind: 'choice' | 'check', label, value, on, off, choices: [{ value, label }] }],
- *   worded: whether the choices' labels depend on the shared station's group (see wording())
+ *   worded: whether the choices' labels depend on the shared station's group (see wording()),
+ *   credit: a line to show with the sign's settings (whose data it uses), or ''
  * }
  */
 export function dialog(stored = {}, displays = 1, signId = stored.sign) {
@@ -154,6 +155,8 @@ export function dialog(stored = {}, displays = 1, signId = stored.sign) {
     // Whether the options' wording follows the shared station's group: the dialog then asks
     // wording() for it again whenever that group changes.
     worded: Boolean(sign.optionsFor),
+    // A line the sign's data asks to be shown with it, or ''.
+    credit: sign.credit ?? '',
   };
 }
 

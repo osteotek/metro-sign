@@ -438,6 +438,8 @@ test('the savers show the London sign from their stored settings, and can fetch 
   const shown = saver.dialog(stored, 1);
   assert.equal(shown.sign, 'london');
   assert.equal(shown.worded, true);
+  assert.match(shown.credit, /^Powered by TfL Open Data\. Contains OS data © Crown copyright and database rights 2016/);
+  assert.equal(saver.dialog({}, 1).credit, '');
   assert.equal(saver.dialog({}, 1).worded, false, 'the Moscow sign reads the same on every line');
   assert.equal(shown.groups.find((g) => g.id === 'northern').title, 'Northern');
   assert.deepEqual(shown.options.map((o) => o.key), ['live', 'direction', 'kind', 'brightness']);

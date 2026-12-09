@@ -211,6 +211,7 @@ try
         Expect(Selected(combos[2]) == "Central" && Selected(combos[3]) == "Mile End", $"the dialog opens at \"{Selected(combos[2])}\", \"{Selected(combos[3])}\"");
         Expect(Selected(combos[4]).StartsWith("Simulated"), $"arrivals are \"{Selected(combos[4])}\" before anything is chosen");
         Expect(Items(combos[4]).Any(item => item.Contains("Powered by TfL Open Data")), "the live choice does not carry TfL's attribution");
+        Expect(Children(dialog).Any(c => Text(c).StartsWith("Powered by TfL Open Data. Contains OS data", StringComparison.Ordinal)), "the dialog does not credit TfL's data");
         Expect(Selected(combos[5]).StartsWith("Eastbound, towards"), $"on the Central line the direction reads \"{Selected(combos[5])}\"");
         Select(combos[2], Items(combos[2]).IndexOf("Northern"), "the Northern line");
         clock.Restart();

@@ -1,15 +1,16 @@
 # Metro signs
 
-**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc)
+**[Open the sign](https://osteotek.github.io/metro-sign/)** · [the New York one](https://osteotek.github.io/metro-sign/?sign=nyc) · [the London one](https://osteotek.github.io/metro-sign/?sign=london)
 
 ![The sign showing a countdown to the next train towards Народное Ополчение](docs/screenshot.png)
 
-Platform signs of metro systems, redrawn LED by LED as a web page and as screen savers for macOS and Windows. Two so far:
+Platform signs of metro systems, redrawn LED by LED as a web page and as screen savers for macOS and Windows. Three so far:
 
 - **Moscow Metro**: the countdown board of the Bolshaya Koltsevaya Line, a 256 × 96 LED matrix showing the destination, the date and time, and the minutes and seconds until the next train, alternating between Russian and English.
 - **New York City Subway**: the LED countdown clock of the numbered lines, a 176 × 32 matrix with the next trains, their route bullets and the minutes to each; also the four-row board at fare control and the L line's own sign. [More below](#the-new-york-sign).
+- **London Underground**: the amber dot-matrix "next train" indicator, a 256 × 32 matrix with three trains and a clock under them, for any station on the eleven lines; also three other indicators of the same make. [More below](#the-london-sign). Powered by TfL Open Data.
 
-Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Live data is a setting, off by default: in New York the MTA's arrival times, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
+Everything on a sign is drawn into a framebuffer with bitmap fonts made for this project and then rendered LED by LED. Trains are simulated from each system's own timetable figures. Live data is a setting, off by default: in New York the MTA's arrival times and in London TfL's, read by the page itself; in Moscow only how full the cars are, through `server.mjs`, because the metro's feed turned out to have no arrival times.
 
 Each sign is one folder under `src/signs/`, and the page and both screen savers know nothing about any one of them, so another city is another folder ([how](#adding-a-sign)).
 
@@ -21,9 +22,9 @@ The page uses ES modules, so it has to be served over HTTP rather than opened as
 node server.mjs
 ```
 
-Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works; only Moscow's live car loads need `server.mjs`.
+Then open <http://127.0.0.1:8137/> (or <http://127.0.0.1:8137/?sign=nyc> for New York, <http://127.0.0.1:8137/?sign=london> for London). Click the sign for full screen. `server.mjs` needs no packages; it uses built-ins available since Node 18 and was run on Node 26. Any static server (`python3 -m http.server 8137`) also works; only Moscow's live car loads need `server.mjs`.
 
-To change sign, open the chooser (the hidden button at the middle of the sign's lower edge) and pick it under Settings, or put `?sign=nyc` or `?sign=moscow` in the address. Each sign keeps its own station and settings, and the page remembers which one was open last.
+To change sign, open the chooser (the hidden button at the middle of the sign's lower edge) and pick it under Settings, or put `?sign=nyc`, `?sign=london` or `?sign=moscow` in the address. Each sign keeps its own station and settings, and the page remembers which one was open last.
 
 ## Live car loads (Moscow)
 
@@ -136,6 +137,50 @@ Trains are simulated unless you ask otherwise. To see the MTA's own arrival time
 
 The stations and intervals are generated from the MTA's static timetable (`node tools/build-nyc.mjs GTFS_FOLDER`, read on 9 December 2026).
 
+## The London sign
+
+![The London sign at Mile End: three trains with the minutes to each, and the clock in its own window under them](docs/screenshot-london.png)
+
+<http://127.0.0.1:8137/?sign=london>
+
+The dot-matrix platform indicator of the London Underground, as measured on a frontal photo of the one at Mile End (`reference/london/SOURCES.md`, and `PLAN-london.md` for the measurements):
+
+- **Each row is a train:** its place in the queue, where it is going, with `via …` where a line has two ways there, and the minutes until it arrives, as `1 min` or `4 mins`. A train about to arrive has no time.
+- **The clock** sits under the rows in a window of its own: hours, minutes and seconds, in London time.
+- **With no trains**, as between the last train of the night and the first of the morning, only the clock shows.
+- **Settings:** simulated or live arrivals; which way the trains go, in the line's own words ("Eastbound, towards Hainault and Epping"); which indicator; brightness.
+- **Four indicators** fill the same matrix differently, each as photographed: three rows of tall letters (Mile End, the default); three rows of 5 × 7 letters (Northwood); two rows (Camden Town, on the Northern line); and the Central line's, with two trains in orange, the line's name in green and a clock without seconds.
+
+Open the chooser from the middle of the sign's lower edge. It lists the eleven lines with their stations, 384 in all; the sign hangs at the station you choose and shows that line's trains one way. At the end of a line it shows the only way trains go.
+
+**Simulated trains** come as far apart as TfL's timetable has each destination's trains at that hour, on that kind of day (Monday to Thursday, Friday, Saturday, Sunday), from that platform. The sign empties after the last train and fills again before the first, and on Friday and Saturday nights the Night Tube lines run through.
+
+### Live arrivals
+
+Set **Arrivals** to "Live (Powered by TfL Open Data)" in the chooser's Settings, or add `live=1` to the address: <http://127.0.0.1:8137/?sign=london&live=1>. Every 30 seconds the page then asks Transport for London's Unified API for that line's arrivals at that station (no key is needed, and it answers a page from anywhere; 5 to 40 KB each time) and counts the trains down in between. The destinations are TfL's own wording, including `Check Front of Train` where it does not know one.
+
+- **Where TfL lists nothing, the sign simulates.** TfL's arrivals are of trains coming *to* a station, so at a terminus there is nothing for the trains that leave it; and now and then a platform with trains running has none listed. Trains that end their journey at the station are left out, and when nothing remains the sign shows simulated trains and the status line says so.
+- **Two minutes at most.** If TfL stops answering, the sign goes back to simulated trains two minutes after the last answer.
+- **One line at a time.** A platform shared by several lines (the sub-surface lines through the City) shows them all on one real indicator; this shows the chosen line's.
+- **In the screen savers** the same setting is in their options, off by default; with it on, the saver fetches the arrivals itself, as it does New York's, and is checked the same way (below).
+
+### Terms
+
+The stations, the timetable figures and the live arrivals are Transport for London's open data, used under its [Transport Data Service terms](https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service) (read on 10 December 2026): **Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019].** The same line is shown in the chooser and in both screen savers' settings. The terms allow 500 requests a minute; live arrivals make two. This project is not TfL's, and TfL does not endorse it. Following TfL's [branding guidance](https://tfl.gov.uk/info-for/open-data-users/design-and-branding) it uses neither the roundel nor TfL's typeface: the tab icon is a block of LEDs with the line's initial, and the letters are the indicator's own dot-matrix ones.
+
+### How faithful it is
+
+- **The grid is measured.** On the Mile End photo (10.75 photo pixels per LED) the letters' uprights were located and a projective fit put the last lit column at 255: 256 columns. Rows of text start 11 LEDs apart, three of them in 32 rows, and the clock's figures stand in the same grid directly under row 32, 60 columns wide in the middle. The sign is therefore drawn as one 256 × 40 matrix that has LEDs only in two windows.
+- **The letters** `C F H K O T`, `1 2 3 4`, `a c e f g h i k m n o r s t v` and the apostrophe follow the photo LED for LED: capitals and figures 6 wide and 9 tall, small letters on a line one row higher than the capitals stand on. The framebuffer for the photographed screen matches the photo sampled on its grid (91% overlap with a plain threshold; what differs is dim LEDs, not shapes). The rest of the alphabet is drawn to match.
+- **The clock's** 0, 1 and 3 are from the same photo; its colons are dark there, so the Mile End kind has none. Northwood's and Camden Town's clocks had theirs lit.
+- **Northwood's letters** (`A M`, `1 2 3`, `a d e g i l m n o p r s t`) are read off a photo that resolves every LED; its rows are 8 LEDs apart. **Camden Town's** two rows use the Mile End letters, 12 apart, the destination starting at column 14.
+- **The Central line's** two photos are too oblique to copy LED by LED: its letters are put together from the other two faces (the tall capitals, the 5 × 7 small letters), its colours and layout follow the photos, and the green row always shows the line's name, where the real one also scrolls messages.
+- **Not known, and left out:** what an indicator shows as a train comes in beyond the blank time (no openly licensed video of one was found), scrolling service messages, and whether the third row takes turns among later trains.
+- **The box** is the Mile End one: grey, with a window for the rows and one for the clock; dark grey for Northwood's letters and black for the other two, as their photos have it. Hangers, screws and labels are not copied.
+- **The Piccadilly line's weekends** run to its weekday timetable: TfL's data has that line's timetables for Tuesday to Thursday only.
+
+The stations and figures are generated from TfL's API (`node tools/build-london.mjs CACHE_FOLDER`, asked on 9 December 2026; about 800 requests, a second apart, kept in the cache folder).
+
 ## macOS screen saver
 
 A built copy is on the [releases page](https://github.com/osteotek/metro-sign/releases/latest) (`MetroSign-macOS.zip`).
@@ -174,6 +219,7 @@ Then copy `MetroSign.scr` to the PC, right-click it and choose Install; the Sett
 - **Settings (no arguments, and `/c`):** choices made in the dialog are stored on OK, shown the next time it opens, and left alone on Cancel. Choosing the New York sign lays the dialog out again with its lines, stations and settings, and they are stored beside the Moscow ones.
 - **Another sign:** with the New York sign stored, the full-screen picture matches the renderer's for that sign, in its own housing.
 - **Live arrivals:** with that setting on and a feed served by the test itself, the saver fetches the feed and the screen shows the feed's trains.
+- **A third sign:** choosing London words its direction for the Central line, and again for the Northern line when that is chosen; the dialog credits TfL's data; the full-screen picture matches the renderer's, box, windows and all; and with live arrivals on and TfL's answer served by the test, the screen shows that answer's trains.
 - **Preview (`/p`):** the sign is drawn inside another program's window, ignores keys and clicks, and ends when that window closes. (The first run of this check found that the preview never appeared in its box; that is fixed.)
 
 To run the same checks on a PC: `dotnet run --project windows/MetroSign.ShellTest -c Release -- windows\build\MetroSign.scr`. It clears the saver's stored settings for the run and puts them back.
@@ -220,6 +266,15 @@ All of these work as URL parameters; those marked with a sign belong to it alone
 | `layout` | `platform` | `board` for the four-row board at fare control, which lists both directions |
 | `arriving` | off | `1` shows "…-bound / train arriving" in turn with the rows as a train comes in |
 
+**London** (`sign=london`), for example `/?sign=london&line=northern&station=Camden Town&direction=inbound&kind=two`:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `line` | `central` | The line: `bakerloo`, `central`, `circle`, `district`, `hammersmith-city`, `jubilee`, `metropolitan`, `northern`, `piccadilly`, `victoria`, `waterloo-city` |
+| `station` | `Mile End` | The station the sign hangs at, by name |
+| `direction` | `outbound` | Which way the trains go, in the words of TfL's data: `outbound` or `inbound`. The chooser names them for the line (eastbound, northbound, …) |
+| `kind` | `three` | The indicator: `three` (Mile End), `small` (Northwood's 5 × 7 letters), `two` (the Northern line's two rows), `central` (the Central line's, in orange and green) |
+
 **Moscow**, for example `/?name=Мнёвники&name_en=Mnyovniki&headway=120`. `headway`, `hours`, `brightness`, `lang`, `arrival` and `cars` can also be set in the chooser's Settings.
 
 | Parameter | Default | Meaning |
@@ -257,6 +312,7 @@ src/core/                what every sign uses:
   led-renderer.js          framebuffer → canvas dots and bloom
   layout.js                how many pixels each LED gets on a given screen
   clock.js                 local time in each city, by arithmetic
+  arrival-sim.js           simulated trains for a platform with several services (New York, London)
   color.js, options.js     brightness; settings described as data
 src/signs/index.js       the list of signs, and the shape every one has
 src/signs/moscow-bkl/    the Moscow sign:
@@ -274,21 +330,29 @@ src/signs/nyc-irt/       the New York sign:
   schedule.js, stations.js generated by tools/build-nyc.mjs from the MTA's timetable
   feed.js, live.js         reads the MTA's real-time feed; live arrivals (the page only)
   fonts/text.js            the sign's face, the tags' small capitals, the bullets' figures
+src/signs/london-tube/   the London sign:
+  index.js                 the module
+  screens.js               the four kinds of indicator on one matrix, and the clock
+  sim.js                   trains from the timetable figures, closed at night
+  schedule.js, stations.js generated by tools/build-london.mjs from TfL's API
+  feed.js, live.js         reads TfL's arrivals; live arrivals (the page only)
+  names.js                 station names as the indicators have them
+  fonts/text.js            the Mile End letters, Northwood's 5 × 7, the Central line's, the clock's figures
 saver/                   macOS screen saver: Swift view, the savers' JS entry point, build script
 windows/                 Windows screen saver: core (logic + renderer), the .scr program, a test renderer, a test that runs the .scr on Windows
 tests/                   node --test tests/
 tools/                   photo sampling, renderer comparison, bundling, icons, data and release scripts
 reference/<city>/        where each city's reference photos came from (the photos themselves stay local)
-PLAN.md, PLAN-cities.md  measurements and the plans this was built from
+PLAN.md, PLAN-cities.md, PLAN-london.md   measurements and the plans this was built from
 ```
 
 ## Adding a sign
 
 A sign is a folder under `src/signs/` whose `index.js` exports one object, listed in `src/signs/index.js`. That file's header describes the shape; in short the module provides:
 
-- **`options`**, its settings as data. The page's Settings panel and both screen savers' dialogs are built from this list.
+- **`options`**, its settings as data. The page's Settings panel and both screen savers' dialogs are built from this list. Where a setting reads differently from line to line (London's directions), `optionsFor(line)` gives the same list in that line's words.
 - **`places()`**, the lines and stations its chooser offers, and `pick()`, what choosing one sets.
-- **`create(raw)`**, a sign for some settings, with its `panel` size, its `palette`, a `frame(fb, nowMs)` that draws the LED matrix, and its **`housing`**: the box around the matrix as data in LED pitches (front, corner radius, mount, reflections, how big and round the LEDs are). The page, the Mac saver and the Windows saver each draw the housing from that description.
+- **`create(raw)`**, a sign for some settings, with its `panel` size, its `palette`, a `frame(fb, nowMs)` that draws the LED matrix, and its **`housing`**: the box around the matrix as data in LED pitches (front, corner radius, mount, reflections, how big and round the LEDs are; a painted face instead of black glass, and the windows in which the matrix has LEDs, where it does not have them everywhere). The page, the Mac saver and the Windows saver each draw the housing from that description.
 
 Nothing outside the folder needs to change except the list, the page's table of live-data loaders if the sign has one, and `tools/compare-renderers.mjs`, which should render the new sign from all three.
 
@@ -326,4 +390,4 @@ Not built: the two-train layout for stations on the fork section, described in t
 
 ## Licence
 
-[MIT](LICENSE). The station list in `src/stations.js` is derived from Wikipedia and stays under CC BY-SA 4.0.
+[MIT](LICENSE). The station list in `src/signs/moscow-bkl/stations.js` is derived from Wikipedia and stays under CC BY-SA 4.0. The London stations and timetable figures in `src/signs/london-tube/` are derived from Transport for London's open data: Powered by TfL Open Data; contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019].

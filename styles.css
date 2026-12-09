@@ -414,6 +414,15 @@ body {
   font-size: 12px;
 }
 
+/* Whose data the sign is made from, where its licence asks for that to be said. */
+.picker__credit {
+  margin: 0;
+  padding: 6px 14px;
+  border-bottom: 1px solid #26282c;
+  color: #6f737a;
+  font-size: 11px;
+}
+
 /* Settings: folded away above the station list. */
 .picker__settings {
   border-bottom: 1px solid #26282c;

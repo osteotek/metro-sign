@@ -164,6 +164,12 @@ internal sealed class SettingsForm : Form
             _optionControls.Add(box);
             _options.Add((Text(option, "key"), box, [Text(option, "off"), Text(option, "on")]));
         }
+        if (root.TryGetProperty("credit", out var credit) && credit.GetString() is { Length: > 0 } line)
+        {
+            // Whose data the sign is made from, where its licence asks for that to be said.
+            _optionControls.Add(new Label { Text = line, Left = 14, Top = top + 4, Width = Left0 + FieldWidth - 8, Height = 30, ForeColor = SystemColors.GrayText, Font = new Font(Font.FontFamily, 7.5f) });
+            top += 36;
+        }
         Controls.AddRange(_optionControls.ToArray());
         top += 14;
         (_ok.Left, _ok.Top, _cancel.Left, _cancel.Top) = (Left0 + FieldWidth - 170, top, Left0 + FieldWidth - 80, top);

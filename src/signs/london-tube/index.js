@@ -240,8 +240,10 @@ export const london = {
   id: 'london',
   name: 'London Underground: platform indicator',
   groupLabel: 'Line',
-  // TfL's licence asks for this wording wherever its data is used.
+  // TfL's licence asks for this wording wherever its data is used: the stations and the
+  // timetable figures are its data too, so the credit shows whether or not arrivals are live.
   live: { label: 'Arrivals', simulated: 'Simulated, from the timetable', live: 'Live (Powered by TfL Open Data)', savers: true },
+  credit: 'Powered by TfL Open Data. Contains OS data © Crown copyright and database rights 2016 and Geomni UK Map data © and database rights [2019].',
   placeParams: ['line', 'station'],
   placeAnchor: 'station',
   defaultPlace: { group: DEFAULT_LINE, station: DEFAULT_STATION },

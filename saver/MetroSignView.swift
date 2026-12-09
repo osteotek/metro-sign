@@ -777,8 +777,9 @@ final class MetroSignView: ScreenSaverView {
         let checks = options.filter { $0["kind"] as? String == "check" }
         let choices = options.filter { $0["kind"] as? String != "check" }
 
+        let credit = model["credit"] as? String ?? ""
         content.subviews.forEach { $0.removeFromSuperview() }
-        let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28)
+        let height = CGFloat(76 + (4 + choices.count) * 36 + checks.count * 28 + (credit.isEmpty ? 0 : 38))
         window.setContentSize(NSSize(width: 520, height: height))
         var y = height - 42
         func row(_ title: String, _ control: NSView) {
@@ -831,6 +832,15 @@ final class MetroSignView: ScreenSaverView {
             content.addSubview(box)
             y -= 28
             optionControls.append((key, box, [off, on]))
+        }
+        if !credit.isEmpty {
+            // Whose data the sign is made from, where its licence asks for that to be said.
+            let note = NSTextField(wrappingLabelWithString: credit)
+            note.font = NSFont.systemFont(ofSize: 10)
+            note.textColor = .secondaryLabelColor
+            note.frame = NSRect(x: 18, y: y - 6, width: 484, height: 30)
+            content.addSubview(note)
+            y -= 38
         }
         let ok = NSButton(title: "OK", target: self, action: #selector(closeSheetSaving))
         ok.frame = NSRect(x: 414, y: 14, width: 90, height: 30)

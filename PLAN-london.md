@@ -2,7 +2,7 @@
 
 Goal: a third sign beside Moscow and New York — the amber dot-matrix "next train" indicator that hangs over Underground platforms — on the page and in both screen savers.
 
-Researched on 9 December 2026. Reference photos are in `reference/london/` (sources and licences in `reference/london/SOURCES.md`). Nothing here is built yet. `PLAN-cities.md` made signs into modules; this plan is what one more module takes.
+Researched on 9 December 2026. Reference photos are in `reference/london/` (sources and licences in `reference/london/SOURCES.md`). `PLAN-cities.md` made signs into modules; this plan is what one more module takes. **It is built: see [Status](#7-status)**, which also says where the first measurements below turned out wrong (they are corrected in place).
 
 ## 1. What the sign is
 
@@ -10,9 +10,9 @@ Dot-matrix indicators replaced the Underground's illuminated "first train / seco
 
 | Kind | Seen at | Rows | Letters | In the references |
 |---|---|---|---|---|
-| **Three rows and a clock, tall letters** | Mile End, 2015 | 3 trains, clock under them | 5 LEDs wide, 9 tall | `MileEnd-subsurface-PID…` |
-| Three rows and a clock, 5 × 7 letters | Northwood, 2019 | 3 trains, clock | 5 × 7, descenders 2 below | `Northwood-SBnd-Pid…` |
-| Two rows and a clock | Camden Town (Northern line), 2014 | 2 trains, clock | larger, about 7 × 9, on a yellowish panel | `NorthernLine-PID…` |
+| **Three rows and a clock, tall letters** | Mile End, 2015 | 3 trains, clock under them | 6 LEDs wide, 9 tall | `MileEnd-subsurface-PID…` |
+| Three rows and a clock, 5 × 7 letters | Northwood, 2019 | 3 trains, clock | 5 × 7, rows 8 apart | `Northwood-SBnd-Pid…` |
+| Two rows and a clock | Camden Town (Northern line), 2014 | 2 trains, clock | the Mile End letters, rows 12 apart, on a yellowish panel | `NorthernLine-PID…` |
 | Central line, two colours | Central line, 2004 and 2015 | next train, the one after or the line's name, a green message line, the time | orange and green | `CentralLine-PID…`, `GantsHill-Train-Describer…` |
 | Three rows, separate clock | King's Cross St Pancras, 2026 | 3 trains | — | `Train_indicator_-_King_s_Cross…` |
 
@@ -30,30 +30,32 @@ Dot-matrix indicators replaced the Underground's illuminated "first train / seco
 - **Each row is a train:** its place in the queue, where it is going (with `via …` where a line has two routes), and the time, right-aligned, as `1 min` or `4 mins`.
 - **`Check Front Of Train`** stands in where the system does not know a train's destination.
 - **Destinations carry notes** on some lines: `Aldgate (All)`, `Uxbridge (All stations)`, `Amersham (Semi-fast)` on the Metropolitan.
-- **The clock** sits under the rows in the middle, in a window of its own: hours, minutes and seconds in heavier digits than the text (2-LED strokes), with gaps where colons would be (they may blink; the photo caught them dark).
+- **The clock** sits under the rows in the middle, in a window of its own: hours, minutes and seconds in heavier digits than the text (2-LED uprights), with gaps where colons would be (the photo caught them dark; Northwood's and Camden Town's clocks have theirs lit).
 - **One colour:** amber. (The Central line's indicators add green; they are not the first target.)
 - **Numbers can skip:** King's Cross shows trains 1, 2 and 4, so the third row does not always hold the third train. Whether it takes turns, as New York's second row does, cannot be told from a still.
 
 ### Behaviour
 
-Established from the photos: minutes only; `min` for one; the clock counts seconds.
+Established from the photos: minutes only; `min` for one; the clock counts seconds; and a train about to arrive has no time (Camden Town: the first row's time is blank, the second says `1 min`).
 
-**Not established:** whether the last row takes turns among later trains and how fast; what is shown as a train comes in (from memory, `*** STAND BACK - TRAIN APPROACHING ***`, but no reference here shows it); scrolling service messages; what the sign shows when the station is closed. A minute of video would settle the first two. Until then: three trains in order, nothing special on arrival, and the clock alone when there are no trains.
+**Not established:** whether the last row takes turns among later trains and how fast; what else is shown as a train comes in (from memory, `*** STAND BACK - TRAIN APPROACHING ***`, but no reference here shows it); scrolling service messages; what the sign shows when the station is closed. A minute of video would settle the first two; none openly licensed was found (see Status). So: three trains in order, a blank time on arrival, and the clock alone when there are no trains.
 
-### LED grid (first measurements)
+### LED grid
 
-Measured on `MileEnd-subsurface-PID-P1340418_(48456564461).jpg` at full resolution:
+Measured on `MileEnd-subsurface-PID-P1340418_(48456564461).jpg` at full resolution (10.75 photo pixels per LED at its left, fewer to the right: the photo is not quite square to the sign):
 
 | What | LEDs |
 |---|---|
-| Capital letter | 5 wide, **9 tall** (counted along the stem of an `H` and the bar of an `F`) |
-| One row of text to the next | **11** (9 for the capitals, 2 for descenders, no dark row between) |
-| Three rows | 33 rows |
-| First lit column to last | about **245** |
-| Letter to letter | 1 dark column, by eye |
-| Clock | digits about 8 tall, in a window about 61 wide under the middle of the rows |
+| Capital letter, figure | **6 wide, 9 tall** (`T` is 7 wide; the first count, 5 wide, was wrong) |
+| Small letters | on a line one row above the capitals' feet: x-height 6, ascenders 8, tails 2 below |
+| One row of text to the next | **11** |
+| Space between words | 4 columns, and 1 between letters |
+| Columns | **256**: the uprights of 31 letters fitted with a projective map (worst miss 1.3 photo pixels), which puts the last lit column at 255 |
+| Rows | **32**: three rows of text and a tail's two rows |
+| Row layout | number in columns 0–5, destination from column 9, minutes ending at column 228, `min` from column 235 |
+| Clock | figures 7 wide and 8 tall, two columns apart, six between the pairs; 60 columns, directly under row 32, in the middle (columns 98–157) |
 
-The panel is therefore about 248 × 33 for the trains, with the clock in a smaller window below. These are from peaks counted on one photo; milestone 1 samples the whole sign on its grid and fixes the margins.
+The clock's rows continue the matrix's own grid, so the sign is one matrix of 256 × 40 with LEDs in two windows: all of the first 32 rows, and columns 96–159 of the last 8.
 
 ### Housing
 
@@ -84,12 +86,14 @@ The work `PLAN-cities.md` did means London is mostly one new folder:
 ```
 src/signs/london-tube/
   index.js      the module: panel, housing, settings, lines and stations, a sign made from them
-  screens.js    the three rows and the clock
-  fonts/        the 5 × 9 face sampled from Mile End; the clock's digits
-  stations.js   lines → stations → platforms      ┐ generated by tools/build-london.mjs
-  schedule.js   each platform's services by hour  ┘ from the TfL API
+  screens.js    the rows and the clock, for each kind of indicator
+  fonts/        the 6 × 9 face sampled from Mile End; Northwood's 5 × 7; the clock's digits
+  stations.js   lines → stations, each direction named ┐ generated by tools/build-london.mjs
+  schedule.js   each platform's services by 3 hours    ┘ from the TfL API
   sim.js        trains from those figures
+  feed.js       reads TfL's arrivals (the page and the savers)
   live.js       live arrivals (the page only)
+  names.js      station names as the indicators have them
 ```
 
 plus one line in `src/signs/index.js`, one in the page's table of live-data loaders, the new sign in `tools/compare-renderers.mjs`, and tests. The page's chooser, the settings panel, both savers' dialogs and all three housing renderers need no change for a sign of this shape.
@@ -130,8 +134,36 @@ Four things the current shape does not quite cover:
 
 ## 6. Open points
 
-- **Behaviour:** whether the last row takes turns, and what the sign shows as a train arrives — needs video.
-- **The panel's margins**, and the clock's exact digits — milestone 1.
-- **The live licence page.** The terms were read from a May 2024 archive copy; the page says they may change without notice, so they should be read once in a browser before the sign is published.
-- **Which platforms to offer.** Stations where one platform serves several lines (the sub-surface lines through Baker Street to Aldgate) show all of them on one sign; the first version can treat a platform as one line's and add the shared ones later.
-- **How many requests the build tool makes.** About 270 stations, two directions and several destinations each, at up to 500 calls a minute allowed; it should still go slowly and keep what it has fetched.
+- **Behaviour:** whether the last row takes turns, and what the sign shows as a train arrives beyond a blank time — still needs video; none was found.
+- **The live licence page:** read in a browser on 10 December 2026; it says what the archive copy said. It may change without notice.
+- **Which platforms to offer:** one line's trains one way from a station. A platform shared by several lines is not yet one sign.
+- **Scrolling messages** on the Central line's green row, and elsewhere: not built.
+
+## 7. Status
+
+Built on 9 and 10 December 2026, on the `london` branch. All eight milestones:
+
+| Milestone | What was done |
+|---|---|
+| 1. Calibrate | The Mile End photo read LED by LED. It corrected this plan: capitals are 6 × 9, not 5 × 9, and the matrix is 256 × 32 with the clock in the same grid under it, not 248 × 33 with a separate clock. The framebuffer for the photographed screen, sampled against the photo on its grid, overlaps 91% with a plain threshold; the misses are dim LEDs |
+| 2. Font | `fonts/text.js`: 26 glyphs copied from the photo, the rest of ASCII drawn to match; the clock's ten figures |
+| 3. Screens | Three rows and the clock; `Check Front Of Train`; the clock alone with no trains; destinations as TfL words them, cut short of the time if too long |
+| 4. Stations and simulated trains | `tools/build-london.mjs` made 791 requests, a second apart, and wrote 384 stations on 11 lines, 731 platforms and 72 destinations. The shared simulator (`src/core/arrival-sim.js`, which New York now uses too) runs on them; London time by arithmetic, checked against the system's zone data over three years |
+| 5. Live arrivals | `/Line/{line}/Arrivals/{station}` every 30 seconds, from the page and from both savers; the credit TfL asks for is in the chooser and in both dialogs. Checked against TfL's own answer at Oxford Circus (Central), Camden Town (Northern) and Waterloo (Jubilee) |
+| 6. Housing | A painted face and a list of windows in the housing's description, drawn by the page, Core Graphics and the Windows renderer: 18 comparisons of London frames between them, the largest difference 1.03 per channel (limit 6) |
+| 7. Screen savers and checks | Both dialogs show London from the list; the Windows shell test has a London round (dialog, full screen, live arrivals); CI fetches TfL's real arrivals with the saver's own code; the Mac sandbox test takes a sign; README |
+| 8. Then, cheaply | Northwood's 5 × 7 letters, the Northern line's two rows and the Central line's orange and green are the `kind` setting |
+
+The four shared changes of section 3 were made as planned: `optionsFor(line)` words a sign's settings for a line, and the page and both dialogs follow it; `Europe/London` in `clock.js`; the simulator in `src/core/`; and the simulator stops between a platform's last and first trains.
+
+**What turned up on the way:**
+
+- **Camden Town's letters** are Mile End's, not a larger face: the two-row indicator differs only in its rows (12 apart, from column 14).
+- **TfL's timetables for the Piccadilly line** cover Tuesday to Thursday only, so its Fridays and weekends use the weekday's figures.
+- **TfL's arrivals are of trains coming to a station.** At a terminus they list only trains ending there, and sometimes a platform with trains running has none. Trains ending at the station are left out; with none left, the sign simulates and says so.
+- **Some predictions carry no direction;** they are told by their platform's name ("Eastbound - Platform 2").
+- **The Central line's indicator** could not be copied LED by LED from its two oblique photos; its letters are assembled from the other two faces.
+
+**Checks at the end:** 91 tests; 45 renderer comparisons (Moscow, New York and its board, London and its Central line kind, three scenes each, three pairs of renderers); the 27 Moscow and New York frames byte-identical to those drawn before this work; the Mac saver fetched TfL's real arrivals inside the screen saver sandbox, and could not without the network entitlement.
+
+**Not done:** the saver was not run under macOS's own screen saver host; nothing was watched on a real PC; no video of an indicator was found, so its behaviour as a train arrives is the one photographed moment.

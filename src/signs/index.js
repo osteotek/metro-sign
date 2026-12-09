@@ -14,6 +14,7 @@
 //                       setting is called, { label, simulated, live }. Simulated is the default.
 //                       With savers: true the screen savers offer it too; the sign then has
 //                       liveFeeds (addresses to fetch), liveInterval and takeFeeds(buffers, nowMs).
+//   credit?             a line its data's licence asks to be shown: the page and the dialogs show it
 //   create(raw)         a sign showing what `raw` asks for (a station and option values, as
 //                       text, by option key or address name), with:
 //       panel               { width, height } of its LED matrix

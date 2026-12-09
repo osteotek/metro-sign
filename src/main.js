@@ -354,6 +354,9 @@ let liveControl = null; // simulated or live, for a sign that has live data
 const nameOf = (option) => option.param ?? option.key;
 
 function buildSettings() {
+  const credit = document.getElementById('credit');
+  credit.textContent = sign.credit ?? '';
+  credit.hidden = !sign.credit;
   const signSelect = document.getElementById('set-sign');
   for (const each of SIGNS) signSelect.add(new Option(each.nameRu ? `${each.nameRu} · ${each.name}` : each.name, each.id));
   signSelect.value = sign.id;
